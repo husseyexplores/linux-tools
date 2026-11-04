@@ -132,6 +132,7 @@ footer_margin_left = 0      # exchange-rate footer: offset from the input box ed
 footer_margin_top = 5       # exchange-rate footer: space above it
 
 # Colors (#rrggbb)
+omarchy_theme = false       # true: use the current Omarchy theme's colors instead of the color_* lines below
 color_bg = #1b1d23          # window background
 color_field = #262931       # input box background
 color_border = #3a3f4b      # borders, button hover
@@ -159,6 +160,22 @@ timeout_ms = 2000           # give up on a calculation after this long
 exchange_rates_max_age = 1  # days; refresh in the background when older (0 = only manually)
 local_currency = false      # true: show every currency result in your locale's currency (needs `qcalc quit`)
 ```
+
+### Omarchy theme colors
+With `omarchy_theme = true`, qcalc ignores the `color_*` lines and takes its colors from the current Omarchy theme (`~/.local/state/omarchy/current/theme/colors.toml`):
+
+| qcalc | Omarchy theme |
+|---|---|
+| window background | `background` |
+| input box | `lighter_background` |
+| borders | `muted` |
+| text | `foreground` |
+| result, placeholder | `foreground` blended 40% into `background` (some themes' `dark_foreground` is too faint) |
+| cursor, focus outline | `accent` |
+| selection | `selection` |
+| close button hover | `red` |
+
+If no Omarchy theme is found, the `color_*` lines are used. qcalc watches the theme folder, so `omarchy theme set` (or picking a theme from the menu) recolors it right away; no hook needed.
 
 ### Shortcuts
 Each action takes a comma-separated list of combos. Modifiers are `ctrl`, `shift`, `alt` and `super`. Keys use X11 key names: `a`–`z`, `0`–`9`, `Return`, `Escape`, `Tab`, `Up`, `Down`, `F1`–`F12`, `Insert`, `Delete`, `space`, `KP_Enter` and so on. Setting an action replaces its defaults, and `none` disables it. Shortcuts are parsed once when the config loads, so they cost nothing per key press.
@@ -200,6 +217,6 @@ qcalc uses qalculate's rate cache in `~/.local/share/qalculate/`, which it share
 - While a visible result uses a currency, a small line under the boxes shows the cache age, e.g. `Rates cached on 2026-10-26 00:21 (3h 12m ago)`. During a download it reads `Updating exchange rates…`, and after a failed one it adds `· update failed`.
 
 ## Platforms
-Debian/Ubuntu, Arch, Fedora. X11 window managers that follow the standard EWMH hints (XFCE, KDE, GNOME on X11, Cinnamon, MATE, i3, Openbox and others) all handle centering, always-on-top and skip-taskbar. On Wayland it runs through XWayland. KDE and GNOME behave normally there, while Hyprland and sway need a float/center rule for the `qcalc` window class.
+Debian/Ubuntu, Arch, Fedora. X11 window managers that follow the standard EWMH hints (XFCE, KDE, GNOME on X11, Cinnamon, MATE, i3, Openbox and others) all handle centering, always-on-top and skip-taskbar. On Wayland it runs through XWayland. KDE and GNOME behave normally there, while Hyprland and sway need a float/center rule for the `qcalc` window class. With a compositor running (always the case on Wayland), the area around the window outline is transparent; without one, the X Shape extension cuts it out. On Hyprland, also drop its own border around the window, since qcalc draws one: `o.window("QCalc", { border_size = 0, no_shadow = true })`.
 
 Build dependencies: X11, Xext, Xrandr, cairo, pango, libqalculate (dev packages). `install.sh` installs them if they're missing.

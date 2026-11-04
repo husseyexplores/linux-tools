@@ -19,6 +19,7 @@ struct Config {
     bool local_currency = false;     // show currency results in your locale's currency (qalculate's default)
     std::string temperature = "relative"; // relative | hybrid | absolute: how °C/°F behave in sums
     std::string angle = "";          // "", "rad", "deg", "gra" ("" = qalculate's own setting)
+    bool omarchy_theme = false;      // take colors from the current Omarchy theme instead of color_*
     // Layout, in px at 96 dpi (scaled with Xft.dpi)
     double radius = 6;               // input box corner radius
     double window_radius = 0;        // window corner radius
@@ -47,6 +48,7 @@ struct SavedState {
 };
 
 std::string config_path();
+std::string omarchy_current_dir();  // holds the current Omarchy theme ("theme/colors.toml")
 std::string state_dir();
 Config load_config();
 bool load_state(SavedState &s);

@@ -25,6 +25,7 @@
 #include <ctime>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/inotify.h>
 #include <string>
 #include <vector>
 
@@ -162,6 +163,16 @@ static double pad, gap, sp, hpad, vpad, row_h, line_h, bsz;
 static double notch_h, notch_w;  // tab above the top-right edge holding the overlay buttons (0 = none)
 static const double OB_D = 14, OB_GAP = 0, OB_PADX = 0, OB_PADY = 0;  // overlay button size/spacing, px at 96 dpi
 static bool have_shape = false;
+static int shape_kind = ShapeBounding;  // ShapeInput with the alpha visual: drawing is already cut out
+// With a compositor running: a 32-bit visual with alpha, so the area outside the window outline is
+// transparent and the Shape cut-out only applies to input. XWayland (Hyprland, sway) fills a drawing
+// cut-out with black. Without a compositor, alpha has no effect, so Shape cuts out the drawing too.
+static bool argb = false;
+static int depth = CopyFromParent;
+static Colormap cmap = None;
+
+// Pixel value for a window background: transparent with the alpha visual (redraw paints the inside).
+static unsigned long bg_pixel(uint32_t c) { return argb ? 0 : c; }
 
 static bool visible = false, mapped = false, has_focus = false, need_redraw = true;
 static double show_time = 0;
@@ -664,16 +675,26 @@ static void free_row(Row &r) {
     r.lay = r.rlay = nullptr;
 }
 
-static void set_size_hints() {
+static void set_size_hints_to(int x, int y, int w, int h_) {
     XSizeHints *h = XAllocSizeHints();
     h->flags = PPosition | USPosition | PMinSize | PMaxSize;
-    h->x = win_x;
-    h->y = win_y;
-    h->min_width = h->max_width = W;
-    h->min_height = h->max_height = H;
+    h->x = x;
+    h->y = y;
+    h->min_width = h->max_width = w;
+    h->min_height = h->max_height = h_;
     XSetWMNormalHints(dpy, win, h);
     XFree(h);
 }
+
+static void set_size_hints() { set_size_hints_to(win_x, win_y, W, H); }
+
+// While the context menu is open, the window grows (transparently) to cover the menu too.
+// Focus-follows-mouse compositors (Hyprland) skip popup menus when looking for the window under the
+// pointer, so without this, moving onto the part of the menu outside the body focuses the window
+// behind it, and the menu closes. ex_l/ex_t: where the body sits inside the grown window.
+static bool expanded = false;
+static int ex_l = 0, ex_t = 0;
+static int ex_body_x = 0, ex_body_y = 0;  // body position on screen while grown
 
 // Rounded window corners via the X Shape extension (works without a compositor).
 static void rounded(cairo_t *cr, double x, double y, double w, double h, double r);
@@ -702,7 +723,7 @@ static void window_outline(cairo_t *cr, double inset) {
 static void apply_shape() {
     if (!have_shape) return;
     if (notch_h <= 0 && cfg.window_radius <= 0) {
-        XShapeCombineMask(dpy, win, ShapeBounding, 0, 0, None, ShapeSet);
+        XShapeCombineMask(dpy, win, shape_kind, 0, 0, None, ShapeSet);
         return;
     }
     Pixmap pm = XCreatePixmap(dpy, win, W, H, 1);
@@ -718,7 +739,7 @@ static void apply_shape() {
     cairo_destroy(cr);
     cairo_surface_flush(ms);
     cairo_surface_destroy(ms);
-    XShapeCombineMask(dpy, win, ShapeBounding, 0, 0, pm, ShapeSet);
+    XShapeCombineMask(dpy, win, shape_kind, 0, 0, pm, ShapeSet);
     XFreePixmap(dpy, pm);
 }
 
@@ -784,9 +805,13 @@ static void redraw() {
     need_redraw = false;
     cairo_t *cr = cairo_create(surf);
     cairo_push_group(cr);
+    if (expanded) cairo_translate(cr, ex_l, ex_t);
 
     set_color(cr, cfg.bg);
-    cairo_paint(cr);
+    if (argb) {  // the group starts transparent; fill only the outline
+        window_outline(cr, 0);
+        cairo_fill(cr);
+    } else cairo_paint(cr);
     double wb = cfg.window_border > 0 ? std::max(1.0, std::round(cfg.window_border * scale)) : 0;
     if (wb > 0) {
         window_outline(cr, wb / 2);
@@ -1321,7 +1346,7 @@ static PangoLayout *menu_layout(const std::string &text) {
 static void shape_rounded(Window w, int ww, int hh, double r) {
     if (!have_shape) return;
     if (r <= 0.5) {
-        XShapeCombineMask(dpy, w, ShapeBounding, 0, 0, None, ShapeSet);
+        XShapeCombineMask(dpy, w, shape_kind, 0, 0, None, ShapeSet);
         return;
     }
     Pixmap pm = XCreatePixmap(dpy, w, ww, hh, 1);
@@ -1336,7 +1361,7 @@ static void shape_rounded(Window w, int ww, int hh, double r) {
     cairo_fill(cr);
     cairo_destroy(cr);
     cairo_surface_destroy(ms);
-    XShapeCombineMask(dpy, w, ShapeBounding, 0, 0, pm, ShapeSet);
+    XShapeCombineMask(dpy, w, shape_kind, 0, 0, pm, ShapeSet);
     XFreePixmap(dpy, pm);
 }
 
@@ -1345,8 +1370,10 @@ static void menu_redraw() {
     cairo_t *cr = cairo_create(menu_surf);
     cairo_push_group(cr);
     double r = std::min(cfg.radius * scale, 8 * scale);
-    set_color(cr, cfg.bg);
-    cairo_paint(cr);
+    if (!argb) {
+        set_color(cr, cfg.bg);
+        cairo_paint(cr);
+    }
     rounded(cr, 0.5, 0.5, menu_w - 1, menu_h - 1, std::max(0.0, r - 0.5));
     set_color(cr, cfg.field);
     cairo_fill_preserve(cr);
@@ -1395,12 +1422,46 @@ static void menu_redraw() {
     cairo_surface_flush(menu_surf);
 }
 
+static void grow_for_menu() {
+    if (!argb || !visible) return;  // without a compositor the Shape cut-out can't be transparent
+    Window child;
+    int bx, by;
+    XTranslateCoordinates(dpy, win, root, 0, 0, &bx, &by, &child);
+    int x0 = std::min(bx, menu_x), y0 = std::min(by, menu_y);
+    int x1 = std::max(bx + W, menu_x + menu_w), y1 = std::max(by + H, menu_y + menu_h);
+    if (x0 == bx && y0 == by && x1 == bx + W && y1 == by + H) return;  // menu fits inside the body
+    expanded = true;
+    ex_body_x = bx;
+    ex_body_y = by;
+    ex_l = bx - x0;
+    ex_t = by - y0;
+    set_size_hints_to(x0, y0, x1 - x0, y1 - y0);
+    XMoveResizeWindow(dpy, win, x0, y0, x1 - x0, y1 - y0);
+    if (surf) cairo_xlib_surface_set_size(surf, x1 - x0, y1 - y0);
+    if (have_shape) XShapeCombineMask(dpy, win, ShapeInput, 0, 0, None, ShapeSet);
+    need_redraw = true;
+}
+
+static void shrink_after_menu() {
+    if (!expanded) return;
+    expanded = false;
+    ex_l = ex_t = 0;
+    win_x = ex_body_x;
+    win_y = ex_body_y;
+    set_size_hints();
+    XMoveResizeWindow(dpy, win, win_x, win_y, W, H);
+    if (surf) cairo_xlib_surface_set_size(surf, W, H);
+    apply_shape();
+    need_redraw = true;
+}
+
 static void menu_close() {
     if (!menu_open) return;
     menu_open = false;
     XUngrabPointer(dpy, CurrentTime);
     XUnmapWindow(dpy, menu_win);
     menu_hover = menu_press = -1;
+    shrink_after_menu();
 }
 
 static void menu_open_at(int rx, int ry) {
@@ -1408,15 +1469,18 @@ static void menu_open_at(int rx, int ry) {
         XSetWindowAttributes wa{};
         wa.override_redirect = True;
         wa.save_under = True;
-        wa.background_pixel = cfg.field;
+        wa.background_pixel = bg_pixel(cfg.field);
+        wa.border_pixel = 0;
+        wa.colormap = cmap;
         wa.event_mask = ExposureMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask | LeaveWindowMask;
-        menu_win = XCreateWindow(dpy, root, 0, 0, 10, 10, 0, CopyFromParent, InputOutput, visual,
-                                 CWOverrideRedirect | CWSaveUnder | CWBackPixel | CWEventMask, &wa);
+        menu_win = XCreateWindow(dpy, root, 0, 0, 10, 10, 0, depth, InputOutput, visual,
+                                 CWOverrideRedirect | CWSaveUnder | CWBackPixel | CWBorderPixel | CWColormap | CWEventMask,
+                                 &wa);
         Atom popup = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_POPUP_MENU", False);
         XChangeProperty(dpy, menu_win, A_NET_TYPE, XA_ATOM, 32, PropModeReplace, (unsigned char *)&popup, 1);
         menu_surf = cairo_xlib_surface_create(dpy, menu_win, visual, 10, 10);
     }
-    XSetWindowBackground(dpy, menu_win, cfg.field);
+    XSetWindowBackground(dpy, menu_win, bg_pixel(cfg.field));
     if (menu_font) pango_font_description_free(menu_font);
     menu_font = pango_font_description_copy(fdesc);
     pango_font_description_set_size(menu_font, (int)(pango_font_description_get_size(fdesc) * 0.92));
@@ -1471,6 +1535,7 @@ static void menu_open_at(int rx, int ry) {
     XMoveResizeWindow(dpy, menu_win, menu_x, menu_y, menu_w, menu_h);
     cairo_xlib_surface_set_size(menu_surf, menu_w, menu_h);
     shape_rounded(menu_win, menu_w, menu_h, std::min(cfg.radius * scale, 8 * scale));
+    grow_for_menu();
     XMapRaised(dpy, menu_win);
     menu_open = true;
     menu_moved = false;
@@ -1870,6 +1935,17 @@ static void setup_x() {
     scr = DefaultScreen(dpy);
     root = RootWindow(dpy, scr);
     visual = DefaultVisual(dpy, scr);
+    cmap = DefaultColormap(dpy, scr);
+    XVisualInfo vi;
+    char cm_name[32];
+    snprintf(cm_name, sizeof cm_name, "_NET_WM_CM_S%d", scr);
+    bool compositor = XGetSelectionOwner(dpy, XInternAtom(dpy, cm_name, False)) != None;
+    if (compositor && XMatchVisualInfo(dpy, scr, 32, TrueColor, &vi)) {
+        argb = true;
+        visual = vi.visual;
+        depth = 32;
+        cmap = XCreateColormap(dpy, root, visual, AllocNone);
+    }
 
 #define ATOM(v, n) v = XInternAtom(dpy, n, False)
     ATOM(A_WM_PROTOCOLS, "WM_PROTOCOLS");
@@ -1904,12 +1980,13 @@ static void setup_x() {
     H = window_height();
 
     XSetWindowAttributes wa{};
-    wa.background_pixel = cfg.bg;
+    wa.background_pixel = bg_pixel(cfg.bg);
     wa.border_pixel = 0;
+    wa.colormap = cmap;
     wa.event_mask = KeyPressMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask | ExposureMask |
                     StructureNotifyMask | FocusChangeMask | LeaveWindowMask;
-    win = XCreateWindow(dpy, root, 0, 0, W, H, 0, CopyFromParent, InputOutput, visual,
-                        CWBackPixel | CWBorderPixel | CWEventMask, &wa);
+    win = XCreateWindow(dpy, root, 0, 0, W, H, 0, depth, InputOutput, visual,
+                        CWBackPixel | CWBorderPixel | CWColormap | CWEventMask, &wa);
 
     XClassHint ch{(char *)"qcalc", (char *)"QCalc"};
     XWMHints wmh{};
@@ -1950,6 +2027,7 @@ static void setup_x() {
 
     int sev, serr;
     have_shape = XShapeQueryExtension(dpy, &sev, &serr);
+    if (argb) shape_kind = ShapeInput;
     surf = cairo_xlib_surface_create(dpy, win, visual, W, H);
 }
 
@@ -1974,13 +2052,69 @@ static void restore_state() {
         submit_row(r, std::find(history.begin(), history.end(), trim(r.text)) != history.end());
 }
 
+// omarchy_theme: watch the folder holding the current Omarchy theme. `omarchy theme set` replaces
+// its "theme" folder and rewrites "theme.name", so either one means new colors.
+// On a fresh install that folder may not exist yet. Then the closest existing parent is watched
+// for the next folder down, and the watch moves down as each one appears.
+static int theme_fd = -1, theme_wd = -1;
+static std::string theme_wait;      // name awaited in the watched parent ("" = watching the theme folder)
+static double theme_reload_at = 0;  // reload colors at this time (ms), 0 = nothing pending
+
+static void watch_theme() {
+    if (theme_wd >= 0) inotify_rm_watch(theme_fd, theme_wd);
+    theme_wd = -1;
+    if (!cfg.omarchy_theme) return;
+    if (theme_fd < 0) theme_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (theme_fd < 0) return;
+    std::string dir = omarchy_current_dir();
+    theme_wait.clear();
+    while (dir.size() > 1) {
+        theme_wd = inotify_add_watch(theme_fd, dir.c_str(), IN_MOVED_TO | IN_CREATE | IN_CLOSE_WRITE | IN_ONLYDIR);
+        if (theme_wd >= 0) return;
+        size_t slash = dir.rfind('/');
+        if (slash == std::string::npos) return;
+        theme_wait = dir.substr(slash + 1);
+        dir = slash ? dir.substr(0, slash) : "/";
+    }
+}
+
+static void read_theme_events() {
+    alignas(inotify_event) char buf[4096];
+    ssize_t n;
+    bool rewatch = false;
+    while ((n = read(theme_fd, buf, sizeof buf)) > 0)
+        for (char *p = buf; p < buf + n;) {
+            auto *e = (inotify_event *)p;
+            std::string name = e->len ? e->name : "";
+            if (e->wd == theme_wd) {
+                if (!theme_wait.empty()) rewatch |= name == theme_wait;
+                else if (name == "theme" || name == "theme.name") theme_reload_at = now_ms() + 200;  // let it settle
+            }
+            p += sizeof(inotify_event) + e->len;
+        }
+    if (rewatch) {
+        watch_theme();
+        theme_reload_at = now_ms() + 200;  // the theme may have landed before the new watch was set
+    }
+}
+
+// New theme colors only: no layout change, so the window stays where it is.
+static void reload_theme_colors() {
+    Config c = load_config();
+    cfg.bg = c.bg, cfg.field = c.field, cfg.border = c.border, cfg.fg = c.fg;
+    cfg.dim = c.dim, cfg.accent = c.accent, cfg.sel = c.sel, cfg.error = c.error;
+    XSetWindowBackground(dpy, win, bg_pixel(cfg.bg));
+    need_redraw = true;
+    if (menu_open) menu_redraw();
+}
+
 static void reload_config() {
     int cx = win_x + W / 2, cy = win_y + H / 2;
     cfg = load_config();
     build_bindings();
     engine::set_rates_max_age(cfg.exchange_rates_max_age);
     setup_fonts();
-    XSetWindowBackground(dpy, win, cfg.bg);
+    XSetWindowBackground(dpy, win, bg_pixel(cfg.bg));
     H = window_height();
     if (visible) {  // keep it centered where it was
         win_x = cx - W / 2;
@@ -1991,6 +2125,7 @@ static void reload_config() {
     if (surf) cairo_xlib_surface_set_size(surf, W, H);
     apply_shape();
     need_redraw = true;
+    watch_theme();
 }
 
 static void handle_command(const std::string &c) {
@@ -2043,6 +2178,7 @@ int main(int argc, char **argv) {
     engine::start(cfg.timeout_ms, cfg.angle, cfg.fractions, cfg.exchange_rates_max_age, cfg.temperature,
                   cfg.local_currency);
     restore_state();
+    watch_theme();
     if (start_shown) show();
     XFlush(dpy);
 
@@ -2140,6 +2276,10 @@ int main(int argc, char **argv) {
             flash_uid = -1;
             need_redraw = true;
         }
+        if (theme_reload_at > 0 && t >= theme_reload_at) {
+            theme_reload_at = 0;
+            reload_theme_colors();
+        }
         if (visible && window_height() != H) apply_size();  // footer appeared or went away
         static double next_footer_tick = 0;
         bool footer_on = visible && want_footer();
@@ -2158,13 +2298,19 @@ int main(int argc, char **argv) {
             timeout = timeout < 0 ? ft : std::min(timeout, ft);
         }
 
-        pollfd fds[3] = {{xfd, POLLIN, 0}, {sock, POLLIN, 0}, {engine::fd(), POLLIN, 0}};
-        int n = poll(fds, 3, timeout);
+        if (theme_reload_at > 0) {
+            int tt = std::max(0, (int)(theme_reload_at - t) + 1);
+            timeout = timeout < 0 ? tt : std::min(timeout, tt);
+        }
+
+        pollfd fds[4] = {{xfd, POLLIN, 0}, {sock, POLLIN, 0}, {engine::fd(), POLLIN, 0}, {theme_fd, POLLIN, 0}};
+        int n = poll(fds, theme_fd >= 0 ? 4 : 3, timeout);
         if (n < 0 && errno != EINTR) {
             if (getenv("QCALC_DEBUG")) perror("exit: poll");
             break;
         }
 
+        if (theme_fd >= 0 && (fds[3].revents & POLLIN)) read_theme_events();
         if (fds[1].revents & POLLIN) {
             char buf[64];
             ssize_t k;

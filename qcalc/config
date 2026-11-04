@@ -29,6 +29,8 @@ footer_margin_left = 2
 footer_margin_top = 5
 
 # ---- Colors (#rrggbb)
+# true: use the current Omarchy theme's colors and ignore the color_* lines below
+omarchy_theme = false
 # window background
 color_bg = #1b1d23
 # input box background

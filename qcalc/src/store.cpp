@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <unordered_map>
 #include <unordered_set>
 
 static std::string home() {
@@ -62,6 +63,67 @@ static void parse_color(const std::string &v, uint32_t &out) {
     if (*end == 0) out = (uint32_t)c;
 }
 
+// Blend two colors: t = 0 gives a, t = 1 gives b.
+static uint32_t mix(uint32_t a, uint32_t b, double t) {
+    uint32_t out = 0;
+    for (int sh = 0; sh <= 16; sh += 8) {
+        double ca = (a >> sh) & 0xff, cb = (b >> sh) & 0xff;
+        out |= (uint32_t)(ca + (cb - ca) * t + 0.5) << sh;
+    }
+    return out;
+}
+
+// Use the colors of the current Omarchy theme (its colors.toml, lines like: accent = "#7aa2f7").
+// Keys a theme leaves out are derived from the others; with no theme file the config colors stay.
+std::string omarchy_current_dir() {
+    std::string state = xdg("XDG_STATE_HOME", "/.local/state") + "/omarchy/current";
+    std::string old = home() + "/.config/omarchy/current";  // older Omarchy
+    struct stat st;
+    if (stat(state.c_str(), &st) != 0 && stat(old.c_str(), &st) == 0) return old;
+    return state;
+}
+
+static void apply_omarchy_theme(Config &c) {
+    std::string text;
+    if (!read_file(omarchy_current_dir() + "/theme/colors.toml", text)) return;
+    std::unordered_map<std::string, uint32_t> t;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t nl = text.find('\n', pos);
+        if (nl == std::string::npos) nl = text.size();
+        std::string line = trim(text.substr(pos, nl - pos));
+        pos = nl + 1;
+        size_t eq = line.find('=');
+        if (line.empty() || line[0] == '#' || eq == std::string::npos) continue;
+        std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
+        if (v.size() >= 2 && (v.front() == '"' || v.front() == '\'') && v.back() == v.front())
+            v = v.substr(1, v.size() - 2);
+        uint32_t col;
+        bool ok = false;
+        if (!v.empty()) {
+            col = 0x1000000;  // sentinel: parse_color leaves it alone on bad input
+            parse_color(v, col);
+            ok = col != 0x1000000;
+        }
+        if (ok) t[k] = col;
+    }
+    auto get = [&](const char *k, uint32_t fallback) {
+        auto it = t.find(k);
+        return it == t.end() ? fallback : it->second;
+    };
+    if (!t.count("background") || !t.count("foreground")) return;
+    uint32_t bg = t["background"], fg = t["foreground"];
+    c.bg = bg;
+    c.fg = fg;
+    c.field = get("lighter_background", mix(bg, fg, 0.06));
+    c.border = get("muted", mix(bg, fg, 0.25));
+    // Themes' dark_foreground is sometimes too faint for results, so blend text into the background.
+    c.dim = mix(fg, bg, 0.4);
+    c.accent = get("accent", get("blue", c.accent));
+    c.sel = get("selection", mix(bg, c.accent, 0.3));
+    c.error = get("red", c.error);
+}
+
 Config load_config() {
     Config c;
     std::string text;
@@ -114,6 +176,7 @@ Config load_config() {
         else if (k == "temperature") c.temperature = v;
         else if (k == "local_currency") c.local_currency = parse_bool(v);
         else if (k == "fractions") c.fractions = parse_bool(v);
+        else if (k == "omarchy_theme") c.omarchy_theme = parse_bool(v);
         else if (k == "color_bg") parse_color(v, c.bg);
         else if (k == "color_field") parse_color(v, c.field);
         else if (k == "color_border") parse_color(v, c.border);
@@ -123,6 +186,7 @@ Config load_config() {
         else if (k == "color_selection") parse_color(v, c.sel);
         else if (k == "color_error") parse_color(v, c.error);
     }
+    if (c.omarchy_theme) apply_omarchy_theme(c);
     return c;
 }
 
