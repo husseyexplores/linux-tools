@@ -69,6 +69,27 @@ xfconf-query -c xfce4-keyboard-shortcuts -p '/commands/custom/<Super>c' -n -t st
 ```
 KDE: System Settings > Shortcuts > Add New > Command. GNOME: Settings > Keyboard > Custom Shortcuts.
 
+Omarchy / Hyprland: add the binding to `~/.config/hypr/bindings.lua`, and the border rule to `~/.config/hypr/hyprland.lua` (qcalc draws its own border). Then check with `hyprctl reload && hyprctl configerrors`.
+```lua
+-- bindings.lua
+o.bind("SUPER + C", "Calculator", os.getenv("HOME") .. "/.local/bin/qcalc")
+
+-- hyprland.lua
+o.window("QCalc", { border_size = 0, no_shadow = true })
+```
+To list it in the Omarchy app launcher (Super+Alt+Space) too, add `~/.local/share/applications/qcalc.desktop`:
+```ini
+[Desktop Entry]
+Type=Application
+Name=qcalc
+GenericName=Calculator
+Exec=/home/YOU/.local/bin/qcalc
+Icon=accessories-calculator
+Terminal=false
+Categories=Utility;Calculator;
+```
+For Omarchy theme colors, see [Omarchy theme colors](#omarchy-theme-colors).
+
 ### Troubleshooting
 - Window doesn't appear: run `qcalc quit`, then `QCALC_DEBUG=1 qcalcd --show` in a terminal. X errors and the exit reason are printed there.
 - `pkg-config ... not found` during `make`: a dev package from step 1 is missing.
@@ -217,6 +238,6 @@ qcalc uses qalculate's rate cache in `~/.local/share/qalculate/`, which it share
 - While a visible result uses a currency, a small line under the boxes shows the cache age, e.g. `Rates cached on 2026-10-26 00:21 (3h 12m ago)`. During a download it reads `Updating exchange rates…`, and after a failed one it adds `· update failed`.
 
 ## Platforms
-Debian/Ubuntu, Arch, Fedora. X11 window managers that follow the standard EWMH hints (XFCE, KDE, GNOME on X11, Cinnamon, MATE, i3, Openbox and others) all handle centering, always-on-top and skip-taskbar. On Wayland it runs through XWayland. KDE and GNOME behave normally there, while Hyprland and sway need a float/center rule for the `qcalc` window class. With a compositor running (always the case on Wayland), the area around the window outline is transparent; without one, the X Shape extension cuts it out. On Hyprland, also drop its own border around the window, since qcalc draws one: `o.window("QCalc", { border_size = 0, no_shadow = true })`.
+Debian/Ubuntu, Arch, Fedora. X11 window managers that follow the standard EWMH hints (XFCE, KDE, GNOME on X11, Cinnamon, MATE, i3, Openbox and others) all handle centering, always-on-top and skip-taskbar. On Wayland it runs through XWayland. KDE and GNOME behave normally there. Hyprland floats it by itself (the window has a fixed size); drop Hyprland's border around it as shown in [step 3](#3-bind-a-hotkey-to-localbinqcalc). sway may need a float rule for the `QCalc` window class. With a compositor running (always the case on Wayland), the area around the window outline is transparent; without one, the X Shape extension cuts it out. With focus-follows-mouse, the right-click menu keeps qcalc focused even where it extends past the window.
 
 Build dependencies: X11, Xext, Xrandr, cairo, pango, libqalculate (dev packages). `install.sh` installs them if they're missing.
