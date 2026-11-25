@@ -154,7 +154,7 @@ static Cursor cur_current = 0;
 
 static Atom A_WM_PROTOCOLS, A_WM_DELETE, A_NET_STATE, A_NET_ABOVE, A_NET_SKIP_TASKBAR, A_NET_SKIP_PAGER,
     A_NET_STICKY, A_NET_TYPE, A_NET_TYPE_DIALOG, A_NET_ACTIVE, A_NET_NAME, A_UTF8, A_MOTIF, A_CLIPBOARD, A_TARGETS,
-    A_TEXT, A_QC_SEL, A_NET_PID, A_NET_DESKTOP;
+    A_TEXT, A_QC_SEL, A_NET_PID, A_NET_DESKTOP, A_INCR;
 
 static double dpi = 96, scale = 1;
 static int W = 560, H = 60;
@@ -195,6 +195,18 @@ static Time last_time = CurrentTime;
 static std::string clip_text, prim_text;
 static int paste_uid = -1;
 static bool paste_tried_string = false;
+// Large pastes arrive in chunks (the INCR protocol). Bounded like a direct transfer: anything past
+// the limit is dropped, and a transfer that stalls is abandoned.
+static const size_t INCR_MAX = 4u << 20;
+static bool incr_active = false;
+static std::string incr_buf;
+static double incr_deadline = 0;
+
+static void incr_stop() {
+    incr_active = false;
+    incr_deadline = 0;
+    std::string().swap(incr_buf);  // give the memory back
+}
 static int copy_pending_uid = -1;
 static uint64_t copy_pending_gen = 0;
 
@@ -476,6 +488,7 @@ static bool own_selection(Atom sel, const std::string &text) {
 }
 
 static void request_paste(Atom sel, int uid) {
+    incr_stop();  // a new paste replaces one still arriving
     if (XGetSelectionOwner(dpy, sel) == win) {  // our own text: no round trip
         Row *r = row_by_uid(uid);
         if (r) {
@@ -1833,18 +1846,63 @@ static void on_selection_notify(XSelectionEvent &e) {
         } else paste_uid = -1;
         return;
     }
-    Atom type;
-    int fmt;
-    unsigned long n, after;
+    Atom type = None;
+    int fmt = 0;
+    unsigned long n = 0, after = 0;
     unsigned char *data = nullptr;
-    if (XGetWindowProperty(dpy, win, A_QC_SEL, 0, 1 << 20, True, AnyPropertyType, &type, &fmt, &n, &after, &data) ==
-            Success &&
-        data && fmt == 8) {
-        Row *r = row_by_uid(paste_uid);
-        if (r) insert_text(*r, std::string((char *)data, n), EK_OTHER);
+    incr_stop();
+    // Up to 4 MiB (the length is in 32-bit units). Deleting the property also asks an INCR owner
+    // for its first chunk.
+    if (XGetWindowProperty(dpy, win, A_QC_SEL, 0, 1 << 20, True, AnyPropertyType, &type, &fmt, &n, &after, &data) !=
+        Success)
+        data = nullptr, type = None;
+    if (type == A_INCR) {
+        incr_active = true;
+        incr_deadline = now_ms() + 3000;
+    } else {
+        if (data && fmt == 8) {
+            Row *r = row_by_uid(paste_uid);
+            if (r) insert_text(*r, std::string((char *)data, n), EK_OTHER);
+        }
+        paste_uid = -1;
     }
     if (data) XFree(data);
-    paste_uid = -1;
+}
+
+static void on_property_notify(XPropertyEvent &e) {
+    if (!incr_active || e.atom != A_QC_SEL || e.state != PropertyNewValue) return;
+    Atom type = None;
+    int fmt = 0;
+    unsigned long n = 0, after = 0;
+    unsigned char *data = nullptr;
+    if (XGetWindowProperty(dpy, win, A_QC_SEL, 0, 1 << 20, True, AnyPropertyType, &type, &fmt, &n, &after, &data) !=
+            Success ||
+        !data) {
+        incr_stop();
+        paste_uid = -1;
+        return;
+    }
+    if (fmt == 8 && n > 0) {
+        if (incr_buf.size() < INCR_MAX) incr_buf.append((char *)data, std::min((size_t)n, INCR_MAX - incr_buf.size()));
+        incr_deadline = now_ms() + 3000;
+    } else if (n == 0) {  // an empty chunk ends the transfer
+        std::string text;
+        text.swap(incr_buf);
+        incr_stop();
+        if (text.size() >= INCR_MAX) {  // cut at the limit: don't leave half a UTF-8 sequence
+            size_t k = text.size();
+            while (k > 0 && ((unsigned char)text[k - 1] & 0xC0) == 0x80) k--;
+            if (k > 0) {
+                unsigned char c = (unsigned char)text[k - 1];
+                size_t len = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+                if (text.size() - (k - 1) < len) text.resize(k - 1);
+            }
+        }
+        Row *r = row_by_uid(paste_uid);
+        if (r) insert_text(*r, text, EK_OTHER);
+        paste_uid = -1;
+    }
+    XFree(data);
 }
 
 // ---------------------------------------------------------------- setup
@@ -1967,6 +2025,7 @@ static void setup_x() {
     ATOM(A_QC_SEL, "QCALC_SELECTION");
     ATOM(A_NET_PID, "_NET_WM_PID");
     ATOM(A_NET_DESKTOP, "_NET_WM_DESKTOP");
+    ATOM(A_INCR, "INCR");
 #undef ATOM
 
     cairo_font_options_t *fo = cairo_font_options_create();
@@ -1984,7 +2043,7 @@ static void setup_x() {
     wa.border_pixel = 0;
     wa.colormap = cmap;
     wa.event_mask = KeyPressMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask | ExposureMask |
-                    StructureNotifyMask | FocusChangeMask | LeaveWindowMask;
+                    StructureNotifyMask | FocusChangeMask | LeaveWindowMask | PropertyChangeMask;
     win = XCreateWindow(dpy, root, 0, 0, W, H, 0, depth, InputOutput, visual,
                         CWBackPixel | CWBorderPixel | CWColormap | CWEventMask, &wa);
 
@@ -2252,6 +2311,7 @@ int main(int argc, char **argv) {
             case SelectionRequest: handle_selection_request(ev.xselectionrequest); break;
             case SelectionClear: break;
             case SelectionNotify: on_selection_notify(ev.xselection); break;
+            case PropertyNotify: on_property_notify(ev.xproperty); break;
             case MappingNotify: XRefreshKeyboardMapping(&ev.xmapping); break;
             }
         }
@@ -2276,6 +2336,10 @@ int main(int argc, char **argv) {
             flash_uid = -1;
             need_redraw = true;
         }
+        if (incr_active && t >= incr_deadline) {  // the owner stopped sending
+            incr_stop();
+            paste_uid = -1;
+        }
         if (theme_reload_at > 0 && t >= theme_reload_at) {
             theme_reload_at = 0;
             reload_theme_colors();
@@ -2289,6 +2353,9 @@ int main(int argc, char **argv) {
         }
         if (need_redraw && visible && mapped) redraw();
         XFlush(dpy);
+        // Round trips above (pointer queries, selection owner checks, monitor lookups) can read
+        // events into Xlib's queue; the socket is then quiet, so poll() would sleep on them.
+        if (XEventsQueued(dpy, QueuedAlready) > 0) continue;
 
         int timeout = -1;
         if (has_focus && visible) timeout = std::max(0, (int)(next_blink - t) + 1);
@@ -2298,6 +2365,10 @@ int main(int argc, char **argv) {
             timeout = timeout < 0 ? ft : std::min(timeout, ft);
         }
 
+        if (incr_active) {
+            int it = std::max(0, (int)(incr_deadline - t) + 1);
+            timeout = timeout < 0 ? it : std::min(timeout, it);
+        }
         if (theme_reload_at > 0) {
             int tt = std::max(0, (int)(theme_reload_at - t) + 1);
             timeout = timeout < 0 ? tt : std::min(timeout, tt);
