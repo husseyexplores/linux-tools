@@ -1,0 +1,4 @@
+# Link against the runtime libsystemd.so.0 through a symlink that install.sh creates,
+# so building doesn't need libsystemd-dev. If you have libsystemd-dev, this still works.
+[env]
+SYSTEMD_LIB_DIR = { value = "target/syslib", relative = true }

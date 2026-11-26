@@ -1,0 +1,24 @@
+[package]
+name = "qlog"
+version = "0.1.0"
+edition = "2021"
+description = "Fast terminal systemd journal viewer: live, colored, filtered"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.28"
+jiff = "1"
+ratatui = "0.29"
+systemd = { version = "0.11", default-features = false, features = ["journal"] }
+memchr = "2"
+unicode-width = "0.2"
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+strip = true
+panic = "abort"
