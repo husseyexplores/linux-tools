@@ -1,0 +1,109 @@
+# qdrop config. Values below are the defaults.
+# After a change: press Ctrl+Shift+R in qdrop (or run `qdrop reload`).
+
+# ---- Network
+# Port the phone connects to. If it is taken, the next nine are tried (28317-28326).
+# 28317 sits below the range Linux uses for outgoing connections (32768+) and clear of
+# LocalSend (53317), so both can run side by side.
+# 0 = any free port (fine without a firewall; with ufw a fixed port is easier to allow).
+port = 28317
+# Interface name or IPv4 address to serve on, or auto (the one with the default route).
+# Ctrl+N / the menu switches between interfaces while qdrop is open.
+interface = auto
+# Hide qdrop (and stop the server) after this many seconds without a transfer. 0 = never.
+idle_timeout = 300
+# Hide qdrop a moment after a download or upload has finished.
+close_after_transfer = false
+# Write the QR code's URL in upper case: makes the code smaller and quicker to scan.
+# Set to false if a phone's scanner doesn't open "HTTP://..." links.
+qr_uppercase = true
+
+# ---- Receiving
+# Where files from the phone are saved (created if missing). Can also be changed in the window:
+# "Change" at the bottom of "From phone", or Ctrl+Shift+O. That rewrites this line.
+save_dir = ~/Downloads/qdrop
+# Largest file the phone may send (K, M, G, T suffixes)
+max_upload = 8G
+# Largest text (sent from the phone, or pasted to share)
+max_text = 1M
+# Text sent from the phone goes straight to the clipboard
+copy_received_text = true
+# Desktop notification when files or text arrive (needs notify-send)
+notify = true
+
+# ---- Look
+# Font name + size in points, e.g. "JetBrains Mono 11"
+font = Sans 10
+# Window width and QR code size at 96 dpi (scaled with Xft.dpi)
+width = 380
+qr_size = 240
+# Rows shown in the lists before "+ N more"
+max_rows = 6
+
+# ---- Layout (px at 96 dpi, scaled with Xft.dpi)
+# list box and tab corner radius
+radius = 0
+# window corner radius, 0 = square (the notch uses 75% of it)
+window_radius = 0
+# space between the window edge and the boxes
+window_padding = 6
+# space between the rows
+row_gap = 6
+# space inside the list box, left/right and top/bottom
+box_padding_x = 12
+box_padding_y = 9
+# box border width (0 = none)
+border_width = 1
+# window border width (0 = none)
+window_border = 1
+
+# ---- Colors (#rrggbb)
+# true: use the current Omarchy theme's colors and ignore the color_* lines below
+omarchy_theme = false
+# window background
+color_bg = #1b1d23
+# list box, current tab, menu
+color_field = #262931
+# borders
+color_border = #3a3f4b
+# window border while qdrop has keyboard focus (unfocused: color_border)
+color_border_focused = #4a5872
+# text
+color_text = #e8e8ea
+# secondary text: sizes, URL, hints
+color_muted = #8b919c
+# progress bars, focused field, drop highlight
+color_accent = #4e5c72
+# hovered menu item, drop zone while dragging
+color_selection = #2f4f7f
+# errors, close button hover
+color_error = #e0707a
+# warnings (firewall hint)
+color_warning = #e5c07b
+# "downloaded" checks, confirmations
+color_ok = #8fbf7f
+
+# ---- Behavior
+# first state of the pin (false = hide when another window gets focus, but never mid-transfer)
+pinned = true
+# small x in a tab above the top-right corner
+close_button = true
+# pin toggle next to it (both off = no tab)
+pin_button = true
+# right-click menu
+context_menu = true
+
+# ---- Shortcuts: comma-separated combos, "none" disables. See README.md.
+# key_hide = Escape
+# key_switch = Tab, shift+Tab
+# key_paste = ctrl+v, shift+Insert
+# key_copy_link = ctrl+c
+# key_remove_last = Delete, BackSpace
+# key_clear = ctrl+Delete
+# key_open_folder = ctrl+o
+# key_change_folder = ctrl+shift+o
+# key_next_network = ctrl+n
+# key_reload = ctrl+shift+r
+# key_center = ctrl+shift+0
+# key_pin = ctrl+p
+# key_quit =

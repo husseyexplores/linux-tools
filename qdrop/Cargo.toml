@@ -1,0 +1,30 @@
+[package]
+name = "qdrop"
+version = "0.1.0"
+edition = "2021"
+description = "Hotkey popup to move files and text between phone and computer over the local Wi-Fi"
+license = "MIT"
+
+[[bin]]
+name = "qdrop"
+path = "src/client.rs"
+
+[[bin]]
+name = "qdropd"
+path = "src/main.rs"
+
+[dependencies]
+x11rb = { version = "0.13", default-features = false, features = ["shape", "resource_manager", "randr"] }
+cairo-rs = { version = "0.20", default-features = false }
+pango = "0.20"
+pangocairo = "0.20"
+rustix = { version = "1", features = ["fs", "event", "net", "rand", "process", "time", "stdio"] }
+qrcode = { version = "0.14", default-features = false }
+crc32fast = "1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+strip = true
+panic = "abort"
