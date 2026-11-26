@@ -121,6 +121,7 @@ static void apply_omarchy_theme(Config &c) {
     c.dim = mix(fg, bg, 0.4);
     c.accent = get("accent", get("blue", c.accent));
     c.sel = get("selection", mix(bg, c.accent, 0.3));
+    c.border_focused = c.accent;
     c.error = get("red", c.error);
 }
 
@@ -165,9 +166,10 @@ Config load_config() {
         else if (k == "footer_margin_top") num(c.footer_margin_top, 0, 200);
         else if (k == "font") c.font = v;
         else if (k == "width") c.width = std::max(200, atoi(v.c_str()));
-        else if (k == "hide_on_focus_loss") c.hide_on_focus_loss = parse_bool(v);
+        else if (k == "pinned") c.pinned = parse_bool(v);
+        else if (k == "hide_on_focus_loss") c.pinned = !parse_bool(v);  // older name
         else if (k == "close_button") c.close_button = parse_bool(v);
-        else if (k == "center_button") c.center_button = parse_bool(v);
+        else if (k == "pin_button") c.pin_button = parse_bool(v);
         else if (k == "context_menu") c.context_menu = parse_bool(v);
         else if (k == "copy_on_enter") c.copy_on_enter = parse_bool(v);
         else if (k == "max_history") c.max_history = std::max(0, atoi(v.c_str()));
@@ -180,6 +182,7 @@ Config load_config() {
         else if (k == "color_bg") parse_color(v, c.bg);
         else if (k == "color_field") parse_color(v, c.field);
         else if (k == "color_border") parse_color(v, c.border);
+        else if (k == "color_border_focused") parse_color(v, c.border_focused);
         else if (k == "color_text") parse_color(v, c.fg);
         else if (k == "color_result") parse_color(v, c.dim);
         else if (k == "color_accent") parse_color(v, c.accent);
@@ -190,7 +193,7 @@ Config load_config() {
     return c;
 }
 
-// State file: "qcalc-state 1", "focus <n>", then one "<cursor>\t<text>" line per row.
+// State file: "qcalc-state 1", "focus <n>", "pinned <0|1>", then one "<cursor>\t<text>" line per row.
 // Row text never contains newlines or tabs (the editor replaces them with spaces).
 bool load_state(SavedState &s) {
     std::string text;
@@ -209,6 +212,10 @@ bool load_state(SavedState &s) {
         }
         if (line.rfind("focus ", 0) == 0) {
             s.focus = atoi(line.c_str() + 6);
+            continue;
+        }
+        if (line.rfind("pinned ", 0) == 0) {
+            s.pinned = line.c_str()[7] == '1' ? 1 : 0;
             continue;
         }
         size_t tab = line.find('\t');
@@ -236,7 +243,8 @@ static bool write_all(int fd, const std::string &data) {
 }
 
 bool save_state(const SavedState &s, bool sync) {
-    std::string out = "qcalc-state 1\nfocus " + std::to_string(s.focus) + "\n";
+    std::string out = "qcalc-state 1\nfocus " + std::to_string(s.focus) + "\npinned " +
+                      (s.pinned == 1 ? "1" : "0") + "\n";
     for (auto &r : s.rows) out += std::to_string(r.cursor) + "\t" + r.text + "\n";
     std::string path = state_dir() + "/state", tmp = path + ".tmp";
     int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);

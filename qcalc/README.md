@@ -113,11 +113,12 @@ For Omarchy theme colors, see [Omarchy theme colors](#omarchy-theme-colors).
 | Ctrl+A / X / V / Z / Shift+Z | select all, cut, paste, undo, redo |
 | Ctrl+Backspace / Ctrl+Delete, Ctrl+U / Ctrl+K | delete a word, delete to start/end |
 | Ctrl+Shift+R | reload the config |
-| Ctrl+Shift+0, small ◎ left of the × | center the window again |
+| Ctrl+P, the pin left of the × | pin / unpin: pinned (the default) stays up when you click another window, only Esc or × hide it; unpinned hides as soon as it loses focus. The last state is remembered |
+| Ctrl+Shift+0 | center the window again |
 | Mouse | click to place the cursor, drag to select, double-click selects a word, triple-click selects all, middle-click pastes |
 | Mouse on a result | drag to select part of it, double-click selects a word, triple-click the whole value (without `=`/`≈`); Ctrl+C copies it, middle-click pastes it elsewhere |
 | Drag the background or the top-right tab | move the window anywhere |
-| Right-click the background | menu: Close, Center, Reload config, Update exchange rates, Clear history, Quit qcalc (Up/Down + Enter work too, Esc closes it) |
+| Right-click the background | menu: Close, Pinned (a check box), Center, Reload config, Update exchange rates, Clear history, Quit qcalc (Up/Down + Enter work too, Esc closes it) |
 
 A dragged position is reused every time the window opens, until you center it again or the daemon restarts. It's never saved to disk.
 
@@ -128,7 +129,7 @@ Anything qalculate understands works: `5 m to ft`, `100 USD to EUR`, `0xff to bi
 qalculate applies `to` to the whole expression only, so qcalc moves a conversion inside parentheses to the end: `(1 usd to jpy) * 10` is calculated as `(1 usd) * 10 to jpy`. It leaves the expression alone if it already ends in its own `to`, or if the parentheses convert to different targets.
 
 ## Your input is never lost
-All rows and cursor positions are saved to `~/.local/state/qcalc/state` after every edit. The write is atomic (temp file plus rename) and is synced to disk on hide and on exit. History is kept in `~/.local/state/qcalc/history`.
+All rows, cursor positions and the pin state are saved to `~/.local/state/qcalc/state` after every edit. The write is atomic (temp file plus rename) and is synced to disk on hide and on exit. History is kept in `~/.local/state/qcalc/history`.
 
 ## Commands
 `qcalc [toggle|show|hide|quit|reload|clear-history|update-rates]`. `toggle` is the default: it shows the window, or hides it if it's already focused. `clear-history` works whether or not qcalc is running. `update-rates` downloads fresh exchange rates (needs qcalc running).
@@ -157,6 +158,7 @@ omarchy_theme = false       # true: use the current Omarchy theme's colors inste
 color_bg = #1b1d23          # window background
 color_field = #262931       # input box background
 color_border = #3a3f4b      # borders, button hover
+color_border_focused = #4a5872  # window border while qcalc has keyboard focus
 color_text = #e8e8ea        # typed text
 color_result = #8b919c      # result, placeholder
 color_accent = #6ea8ff      # cursor, focused outline, "copied" flash
@@ -164,9 +166,9 @@ color_selection = #2f4f7f   # selected text
 color_error = #e0707a       # close button hover
 
 # Behavior
-hide_on_focus_loss = false  # hide when another window gets focus
+pinned = true               # first-run pin state (false = hide when another window gets focus)
 close_button = true         # small x in a tab above the top-right corner
-center_button = true        # re-center button next to it (both off = no tab)
+pin_button = true           # pin toggle next to it (both off = no tab)
 context_menu = true         # right-click menu on the background
 copy_on_enter = true        # Enter copies the result
 max_history = 1000
@@ -189,7 +191,8 @@ With `omarchy_theme = true`, qcalc ignores the `color_*` lines and takes its col
 |---|---|
 | window background | `background` |
 | input box | `lighter_background` |
-| borders | `muted` |
+| borders (window border when unfocused) | `muted` |
+| window border when focused | `accent` |
 | text | `foreground` |
 | result, placeholder | `foreground` blended 40% into `background` (some themes' `dark_foreground` is too faint) |
 | cursor, focus outline | `accent` |
@@ -219,6 +222,7 @@ key_delete_to_start = ctrl+u
 key_delete_to_end = ctrl+k
 key_reload = ctrl+shift+r
 key_center = ctrl+shift+0
+key_pin = ctrl+p
 key_clear_history =                  # unbound by default
 key_quit =                           # unbound by default (stops the daemon)
 key_update_rates =                   # unbound by default

@@ -230,7 +230,7 @@ static void compute_metrics() {
     vpad = std::round(cfg.box_padding_y * scale);
     row_h = std::round(line_h + 2 * vpad);
     bsz = std::round(std::min(row_h, std::max(14.0 * scale, line_h * 0.85)));
-    int nb = (int)cfg.close_button + (int)cfg.center_button;
+    int nb = (int)cfg.close_button + (int)cfg.pin_button;
     double d = std::round(OB_D * scale);
     notch_h = nb ? d + 2 * std::round(OB_PADY * scale) : 0;
     notch_w = nb ? nb * d + (nb - 1) * std::round(OB_GAP * scale) + 2 * std::round(OB_PADX * scale) : 0;
@@ -293,9 +293,11 @@ struct CloseRect {
     double x, y, s;
 };
 static CloseRect close_rect();
-static CloseRect center_rect();
-static const int CENTER_BTN = -3;  // hover_btn / press_btn value for the center button
-// Overlay buttons sit in the notch at the top right: slot 0 = close, slot 1 = center (left of it).
+static CloseRect pin_rect();
+static const int PIN_BTN = -3;  // hover_btn / press_btn value for the pin button
+// Pinned: stays up when another window gets focus. Unpinned: hides then.
+static bool pinned = true;
+// Overlay buttons sit in the notch at the top right: slot 0 = close, slot 1 = pin (left of it).
 static CloseRect overlay_rect(int slot) {
     double d = std::round(OB_D * scale);
     double x = W - std::round(OB_PADX * scale) - d - slot * (d + std::round(OB_GAP * scale));
@@ -305,8 +307,8 @@ static CloseRect close_rect() {
     if (!cfg.close_button) return {0, 0, 0};
     return overlay_rect(0);
 }
-static CloseRect center_rect() {
-    if (!cfg.center_button) return {0, 0, 0};
+static CloseRect pin_rect() {
+    if (!cfg.pin_button) return {0, 0, 0};
     return overlay_rect(cfg.close_button ? 1 : 0);
 }
 static const int CLOSE_BTN = -2;  // hover_btn / press_btn value for the close button
@@ -790,6 +792,7 @@ static void remove_row(size_t i) {
 static SavedState snapshot() {
     SavedState s;
     s.focus = focus;
+    s.pinned = pinned ? 1 : 0;
     for (auto &r : rows) s.rows.push_back({r.text, r.cur});
     return s;
 }
@@ -828,7 +831,7 @@ static void redraw() {
     double wb = cfg.window_border > 0 ? std::max(1.0, std::round(cfg.window_border * scale)) : 0;
     if (wb > 0) {
         window_outline(cr, wb / 2);
-        set_color(cr, cfg.border);
+        set_color(cr, has_focus ? cfg.border_focused : cfg.border);
         cairo_set_line_width(cr, wb);
         cairo_stroke(cr);
     }
@@ -952,16 +955,32 @@ static void redraw() {
         cairo_line_to(cr, ccx - ck, ccy + ck);
         cairo_stroke(cr);
     }
-    if (cfg.center_button) {  // a small target
-        CloseRect c = center_rect();
-        bool hov = hover_btn == CENTER_BTN || press_btn == CENTER_BTN;
-        double ccx = c.x + c.s / 2, ccy = c.y + c.s / 2;
-        set_color(cr, hov ? cfg.fg : cfg.dim, press_btn == CENTER_BTN ? 0.7 : 1);
+    if (cfg.pin_button) {  // a push pin: upright and filled when pinned, tilted outline when not
+        CloseRect c = pin_rect();
+        bool hov = hover_btn == PIN_BTN || press_btn == PIN_BTN;
+        double ccx = c.x + c.s / 2, ccy = c.y + c.s / 2, u = c.s * 0.085;
+        if (pinned) {  // pressed look: a small rounded square behind it
+            double s = std::round(c.s * 0.72);
+            rounded(cr, std::round(ccx - s / 2), std::round(ccy - s / 2), s, s, std::round(3 * scale));
+            set_color(cr, cfg.field);
+            cairo_fill(cr);
+        }
+        cairo_save(cr);
+        cairo_translate(cr, ccx, ccy + 0.1 * u);
+        if (!pinned) cairo_rotate(cr, M_PI / 4);
+        static const double P[][2] = {{-1.2, -2.6}, {1.2, -2.6}, {1.2, -2.0}, {0.75, -2.0}, {0.75, -0.7},
+                                      {1.7, 0.3},   {-1.7, 0.3}, {-0.75, -0.7}, {-0.75, -2.0}, {-1.2, -2.0}};
+        for (size_t i = 0; i < sizeof P / sizeof P[0]; i++) cairo_line_to(cr, P[i][0] * u, P[i][1] * u);
+        cairo_close_path(cr);
+        cairo_move_to(cr, 0, 0.3 * u);
+        cairo_line_to(cr, 0, 2.7 * u);
+        cairo_restore(cr);
+        set_color(cr, pinned ? cfg.accent : hov ? cfg.fg : cfg.dim, press_btn == PIN_BTN ? 0.7 : 1);
         cairo_set_line_width(cr, std::max(1.0, 1.1 * scale));
-        cairo_arc(cr, ccx, ccy, c.s * 0.22, 0, 2 * M_PI);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        if (pinned) cairo_fill_preserve(cr);  // fills the head; the needle is an open line
         cairo_stroke(cr);
-        cairo_arc(cr, ccx, ccy, std::max(0.9, c.s * 0.07), 0, 2 * M_PI);
-        cairo_fill(cr);
     }
 
     cairo_pop_group_to_source(cr);
@@ -1052,6 +1071,12 @@ static void center_window() {
 
 static void menu_close();
 
+static void toggle_pin() {
+    pinned = !pinned;
+    state_dirty = true;
+    need_redraw = true;
+}
+
 static void hide() {
     menu_close();
     if (!visible) return;
@@ -1076,8 +1101,8 @@ static void hit(int x, int y, int &row, int &zone) {
             return;
         }
     }
-    if (cfg.center_button) {
-        CloseRect c = center_rect();
+    if (cfg.pin_button) {
+        CloseRect c = pin_rect();
         if (x >= c.x - 3 && x <= c.x + c.s + 3 && y >= c.y - 3 && y <= c.y + c.s + 3) {
             zone = 4;
             return;
@@ -1115,7 +1140,7 @@ static void clear_history() {
 enum Action {
     ACT_HIDE, ACT_COMMIT, ACT_NEW_ROW, ACT_REMOVE_ROW, ACT_NEXT_ROW, ACT_PREV_ROW, ACT_HIST_PREV, ACT_HIST_NEXT,
     ACT_COPY, ACT_CUT, ACT_PASTE, ACT_UNDO, ACT_REDO, ACT_SELECT_ALL, ACT_DEL_START, ACT_DEL_END, ACT_RELOAD,
-    ACT_CENTER, ACT_CLEAR_HISTORY, ACT_QUIT, ACT_UPDATE_RATES, ACT_COUNT
+    ACT_CENTER, ACT_CLEAR_HISTORY, ACT_QUIT, ACT_UPDATE_RATES, ACT_PIN, ACT_COUNT
 };
 
 // Config name (key_<name>) and default shortcuts for each action.
@@ -1143,6 +1168,7 @@ static const struct {
     {"clear_history", ""},
     {"quit", ""},
     {"update_rates", ""},
+    {"pin", "ctrl+p"},
 };
 
 struct Binding {
@@ -1277,6 +1303,7 @@ static void run_action(int a, Row &r) {
     case ACT_DEL_END: delete_range(r, r.cur, r.text.size()); break;
     case ACT_RELOAD: reload_config(); break;
     case ACT_CENTER: center_window(); break;
+    case ACT_PIN: toggle_pin(); break;
     case ACT_CLEAR_HISTORY: clear_history(); break;
     case ACT_QUIT: quit_flag = 1; break;
     case ACT_UPDATE_RATES:
@@ -1295,6 +1322,7 @@ static const struct {
     bool danger;
 } MENU[] = {
     {"Close", ACT_HIDE, false, false},
+    {"Pinned", ACT_PIN, false, false},
     {"Center", ACT_CENTER, true, false},
     {"Reload config", ACT_RELOAD, false, false},
     {"Update exchange rates", ACT_UPDATE_RATES, false, false},
@@ -1333,6 +1361,8 @@ static bool menu_disabled(int i) {
 }
 
 static const char *menu_label(int i) { return menu_disabled(i) ? "Updating exchange rates\u2026" : MENU[i].label; }
+
+static double menu_check_w() { return std::round(m_text_h * 0.8) + std::round(8 * scale); }
 
 static double menu_item_y(int i) {
     double y = m_pady;
@@ -1409,6 +1439,30 @@ static void menu_redraw() {
         else set_color(cr, MENU[i].danger && hov ? cfg.error : cfg.fg);
         cairo_move_to(cr, m_padx, ty);
         pango_cairo_show_layout(cr, l);
+        if (MENU[i].action == ACT_PIN) {  // a check box right after the label
+            int lw = 0, lh = 0;
+            pango_layout_get_pixel_size(l, &lw, &lh);
+            double s = std::round(m_text_h * 0.8), bx = m_padx + lw + std::round(8 * scale),
+                   by = std::round(y + (m_item_h - s) / 2);
+            rounded(cr, bx + 0.5, by + 0.5, s - 1, s - 1, std::round(2 * scale));
+            if (pinned) {
+                set_color(cr, cfg.accent);
+                cairo_fill(cr);
+                set_color(cr, cfg.field);
+                cairo_set_line_width(cr, std::max(1.2, 1.6 * scale));
+                cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+                cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+                cairo_move_to(cr, bx + s * 0.25, by + s * 0.52);
+                cairo_line_to(cr, bx + s * 0.43, by + s * 0.70);
+                cairo_line_to(cr, bx + s * 0.76, by + s * 0.32);
+                cairo_stroke(cr);
+            } else {
+                set_color(cr, cfg.dim);
+                cairo_set_line_width(cr, 1);
+                cairo_stroke(cr);
+            }
+            cairo_set_line_width(cr, 1);
+        }
         g_object_unref(l);
         std::string hint = shortcut_hint(MENU[i].action);
         if (!hint.empty()) {
@@ -1519,7 +1573,7 @@ static void menu_open_at(int rx, int ry) {
             aw = std::max(aw, w2);
             g_object_unref(a);
         }
-        double w = aw;
+        double w = aw + (MENU[i].action == ACT_PIN ? menu_check_w() : 0);
         std::string hint = shortcut_hint(MENU[i].action);
         if (!hint.empty()) {
             PangoLayout *b = menu_layout(hint);
@@ -1669,7 +1723,7 @@ static void on_button_press(XButtonEvent &e) {
     int ri, zone;
     hit(e.x, e.y, ri, zone);
     if (e.button == 1 && (zone == 3 || zone == 4)) {
-        press_btn = zone == 3 ? CLOSE_BTN : CENTER_BTN;
+        press_btn = zone == 3 ? CLOSE_BTN : PIN_BTN;
         need_redraw = true;
         return;
     }
@@ -1778,7 +1832,7 @@ static void on_motion(XMotionEvent &e) {
     }
     int ri, zone;
     hit(e.x, e.y, ri, zone);
-    int hb = zone == 3 ? CLOSE_BTN : zone == 4 ? CENTER_BTN : zone == 2 ? ri : -1;
+    int hb = zone == 3 ? CLOSE_BTN : zone == 4 ? PIN_BTN : zone == 2 ? ri : -1;
     if (hb != hover_btn) {
         hover_btn = hb;
         need_redraw = true;
@@ -1821,8 +1875,8 @@ static void on_button_release(XButtonEvent &e) {
         need_redraw = true;
         if (b == CLOSE_BTN) {
             if (zone == 3) hide();
-        } else if (b == CENTER_BTN) {
-            if (zone == 4) center_window();
+        } else if (b == PIN_BTN) {
+            if (zone == 4) toggle_pin();
         } else if (ri == b && zone == 2) {
             if (b == 0) add_row(rows.size());
             else remove_row(b);
@@ -2106,6 +2160,7 @@ static void restore_state() {
         rows.push_back(std::move(r));
     }
     focus = std::clamp(s.focus, 0, (int)rows.size() - 1);
+    pinned = s.pinned >= 0 ? s.pinned == 1 : cfg.pinned;
     // Assignments confirmed with Enter (so they are in history) run again, in row order before the rest.
     for (auto &r : rows)
         submit_row(r, std::find(history.begin(), history.end(), trim(r.text)) != history.end());
@@ -2162,6 +2217,7 @@ static void reload_theme_colors() {
     Config c = load_config();
     cfg.bg = c.bg, cfg.field = c.field, cfg.border = c.border, cfg.fg = c.fg;
     cfg.dim = c.dim, cfg.accent = c.accent, cfg.sel = c.sel, cfg.error = c.error;
+    cfg.border_focused = c.border_focused;
     XSetWindowBackground(dpy, win, bg_pixel(cfg.bg));
     need_redraw = true;
     if (menu_open) menu_redraw();
@@ -2284,7 +2340,7 @@ int main(int argc, char **argv) {
                 menu_close();
                 if (xic) XUnsetICFocus(xic);
                 need_redraw = true;
-                if (cfg.hide_on_focus_loss && visible && now_ms() - show_time > 250) hide();
+                if (!pinned && visible && now_ms() - show_time > 250) hide();
                 break;
             case KeyPress:
                 last_time = ev.xkey.time;

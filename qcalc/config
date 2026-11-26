@@ -37,6 +37,8 @@ color_bg = #1b1d23
 color_field = #262931
 # box borders, button hover
 color_border = #3a3f4b
+# window border while qcalc has keyboard focus (unfocused: color_border)
+color_border_focused = #4a5872
 # typed text
 color_text = #e8e8ea
 # result and placeholder
@@ -49,13 +51,15 @@ color_selection = #2f4f7f
 color_error = #e0707a
 
 # ---- Behavior
-# true: hide when another window gets focus
-hide_on_focus_loss = false
+# Pinned: the window stays up when another window gets focus (only Esc or the x hide it).
+# Unpinned: it hides as soon as it loses focus. This is the state on the first run; after that
+# the pin button (or Ctrl+P, or the menu) toggles it and qcalc remembers the last state.
+pinned = true
 # small x (hide) in a tab above the top-right corner
 close_button = true
-# button left of the x that re-centers the window (both off = no tab)
-center_button = true
-# right-click menu on the background (close, center, reload, clear history, quit)
+# pin toggle left of the x (both off = no tab)
+pin_button = true
+# right-click menu on the background (close, pinned, center, reload, clear history, quit)
 context_menu = true
 # Enter copies the result to the clipboard
 copy_on_enter = true
@@ -104,6 +108,7 @@ key_delete_to_start = ctrl+u
 key_delete_to_end = ctrl+k
 key_reload = ctrl+shift+r
 key_center = ctrl+shift+0
+key_pin = ctrl+p
 # unbound by default
 key_clear_history =
 key_quit =
