@@ -1,0 +1,115 @@
+# qocr config. Values below are the defaults.
+# qocr reads this file each time it starts, so changes apply on the next hotkey press.
+
+# ---- OCR
+# tesseract languages, joined with +, e.g. eng+deu (list installed ones: qocr --langs)
+lang = eng
+# auto | text | lines | code
+#   text:  wrapped lines are joined back into paragraphs
+#   lines: one line per line on screen, as is
+#   code:  keeps indentation and spacing, straight quotes
+#   auto:  code when it looks like code, otherwise text
+mode = auto
+# tesseract page segmentation mode for text/lines (3 = automatic) and for code (6 = one block)
+psm = 3
+code_psm = 6
+# look for a QR code (or EAN-13 / Code 128 barcode) first; needs libzbar
+qr = true
+# 0 = automatic (scales small text up for tesseract), or a fixed factor 1-4
+upscale = 0
+# give up on tesseract after this many milliseconds
+timeout_ms = 15000
+
+# ---- Output
+# small window with the text, to check or edit it (Enter copies, Esc closes)
+preview = true
+# true: also copy as soon as the text is read, before you press Enter in the preview
+# (without the preview the text is always copied)
+copy_immediately = false
+# desktop notification when there's no preview, or when nothing was found
+notify = true
+
+# ---- Look
+# Font name + size in points, e.g. "Inter 11". code_font is used in code mode.
+font = Sans 10
+code_font = Monospace 10
+# preview width at 96 dpi: at least `width`, grows with the text up to `max_width`
+width = 560
+max_width = 900
+# preview height grows with the text up to this many lines, then scrolls
+max_lines = 18
+# how dark the screen gets while you select (0-1)
+dim = 0.45
+
+# ---- Layout (px at 96 dpi, scaled with Xft.dpi)
+# text box corner radius (also the mode chips)
+radius = 0
+# window corner radius, 0 = square
+window_radius = 0
+# space between the window edge and the text box
+window_padding = 6
+# space inside the text box, left/right and top/bottom
+box_padding_x = 12
+box_padding_y = 9
+# text box border width (0 = none)
+border_width = 1
+# window border width (0 = none)
+window_border = 1
+
+# ---- Colors (#rrggbb)
+# true: use the current Omarchy theme's colors and ignore the color_* lines below
+omarchy_theme = false
+# window background
+color_bg = #1b1d23
+# text box background
+color_field = #262931
+# borders
+color_border = #3a3f4b
+# window border while the popup has keyboard focus (unfocused: color_border)
+color_border_focused = #4a5872
+# text
+color_text = #e8e8ea
+# hints, inactive mode chips
+color_muted = #8b919c
+# cursor, focused outline, selection frame, "Copied" flash
+color_accent = #4e5c72
+# selected text highlight
+color_selection = #2f4f7f
+# error messages
+color_error = #e0707a
+
+# ---- Behavior
+# Pinned: the preview stays open when another window gets focus (only Esc, Enter or the x close it).
+# Unpinned: it closes as soon as it loses focus. This is the state on the first run; after that
+# the pin button (or Ctrl+P, or the menu) toggles it and qocr remembers the last state.
+pinned = true
+# small x (close) in a tab above the top-right corner
+close_button = true
+# pin toggle left of the x (both off = no tab)
+pin_button = true
+# right-click menu (copy, modes, select another area, pinned, center, reset size, close)
+context_menu = true
+# drag the bottom-right corner to resize; the size is remembered until "Reset size" in the menu
+resize_grip = true
+
+# ---- Shortcuts (preview window)
+# Comma-separated combos. Modifiers: ctrl, shift, alt, super.
+# Keys use X11 names: a-z, 0-9, Return, Escape, Tab, Up, Down, F1-F12, Insert, Delete, space...
+# Setting one replaces that action's defaults; "none" disables it.
+# Cursor keys, Home/End, Page Up/Down, Backspace/Delete (and their ctrl/shift variants) are fixed.
+key_close = Escape
+key_copy_close = Return, KP_Enter
+key_newline = shift+Return, shift+KP_Enter
+key_copy = ctrl+c, ctrl+Insert
+key_cut = ctrl+x, shift+Delete
+key_paste = ctrl+v, shift+Insert
+key_undo = ctrl+z
+key_redo = ctrl+shift+z, ctrl+y
+key_select_all = ctrl+a
+key_next_mode = ctrl+t, alt+Right
+key_prev_mode = ctrl+shift+t, alt+Left
+key_retake = ctrl+r
+key_center = ctrl+shift+0
+key_pin = ctrl+p
+# unbound by default
+key_reset_size =
