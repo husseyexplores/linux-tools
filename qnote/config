@@ -1,0 +1,105 @@
+# qnote config. Values below are the defaults.
+# After a change: press Ctrl+Shift+R in qnote (or run `qnote reload`).
+
+# ---- Look
+# Font name + size in points, e.g. "JetBrains Mono 11"
+font = Sans 10
+# Window width at 96 dpi (scaled with Xft.dpi)
+width = 560
+# The text box is at least min_lines tall and grows with the text up to max_lines, then scrolls
+min_lines = 4
+max_lines = 16
+# row of note tabs above the text box
+tabs = true
+# widest a tab gets (px at 96 dpi); longer titles end in "…"
+tab_width = 140
+
+# ---- Layout (px at 96 dpi, scaled with Xft.dpi)
+# text box and tab corner radius
+radius = 0
+# window corner radius, 0 = square (the notch uses 75% of it)
+window_radius = 0
+# space between the window edge and the boxes
+window_padding = 6
+# space between the tabs, the text box and the find bar
+row_gap = 6
+# space inside the text box, left/right and top/bottom
+box_padding_x = 12
+box_padding_y = 9
+# box border width (0 = none)
+border_width = 1
+# window border width (0 = none)
+window_border = 1
+
+# ---- Colors (#rrggbb)
+# true: use the current Omarchy theme's colors and ignore the color_* lines below
+omarchy_theme = false
+# window background
+color_bg = #1b1d23
+# text box background, current tab
+color_field = #262931
+# borders, hover
+color_border = #3a3f4b
+# window border while qnote has keyboard focus (unfocused: color_border)
+color_border_focused = #4a5872
+# typed text
+color_text = #e8e8ea
+# placeholder, other tabs, match count
+color_muted = #8b919c
+# cursor, focused outline, "copied" flash
+color_accent = #4e5c72
+# selected text highlight
+color_selection = #2f4f7f
+# close button hover, "No match"
+color_error = #e0707a
+
+# ---- Behavior
+# Pinned: the window stays up when another window gets focus (only Esc or the x hide it).
+# Unpinned: it hides as soon as it loses focus. This is the state on the first run; after that
+# the pin button (or Ctrl+P, or the menu) toggles it and qnote remembers the last state.
+pinned = true
+# small x (hide) in a tab above the top-right corner
+close_button = true
+# pin toggle left of the x (both off = no tab)
+pin_button = true
+# right-click menu (close, pinned, center, new/find/delete/restore note, empty deleted notes,
+# reload, quit)
+context_menu = true
+# Ctrl+Enter copies the current line (or the selection) and hides the window
+copy_line_hides = true
+# true: deleting a note also keeps a copy in ~/.local/share/qnote/deleted (a safety net you
+# empty with "Empty deleted notes" in the right-click menu). false: deletes are final.
+# Ctrl+Shift+T works either way, until qnote restarts (it remembers deleted notes in memory).
+keep_deleted = true
+
+# ---- Shortcuts
+# Comma-separated combos. Modifiers: ctrl, shift, alt, super.
+# Keys use X11 names: a-z, 0-9, Return, Escape, Tab, Up, Down, Page_Up, F1-F12, Insert, Delete, space...
+# Setting one replaces that action's defaults; "none" disables it.
+# Cursor keys, Home/End, Page Up/Down, Backspace/Delete, Enter, Tab and Alt+1..9 are fixed.
+key_hide = Escape
+key_new_note = ctrl+n, ctrl+t
+key_delete_note = ctrl+w
+key_restore_note = ctrl+shift+t
+key_next_note = ctrl+Tab, ctrl+Page_Down
+key_prev_note = ctrl+shift+Tab, ctrl+Page_Up
+key_move_note_left = ctrl+shift+Page_Up
+key_move_note_right = ctrl+shift+Page_Down
+key_find = ctrl+f
+key_find_next = F3, ctrl+g
+key_find_prev = shift+F3, ctrl+shift+g
+key_copy = ctrl+c, ctrl+Insert
+key_copy_line = ctrl+Return, ctrl+KP_Enter
+key_cut = ctrl+x, shift+Delete
+key_paste = ctrl+v, shift+Insert
+key_undo = ctrl+z
+key_redo = ctrl+shift+z, ctrl+y
+key_select_all = ctrl+a
+key_delete_to_start = ctrl+u
+key_delete_to_end = ctrl+k
+key_reload = ctrl+shift+r
+key_center = ctrl+shift+0
+key_pin = ctrl+p
+# unbound by default
+key_empty_deleted =
+key_quit =
