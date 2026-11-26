@@ -1,0 +1,17 @@
+# valgrind suppressions for qnetd (valgrind --suppressions=valgrind.supp). Both are library state
+# kept until exit, a fixed amount, not leaks that grow while qnet runs.
+{
+   cairo 1.18 X backend: one record per rendered font, never freed (see lsan.supp)
+   Memcheck:Leak
+   match-leak-kinds: definite
+   fun:calloc
+   obj:*/libcairo.so*
+}
+{
+   pango interns the default language for the life of the process
+   Memcheck:Leak
+   match-leak-kinds: possible
+   fun:calloc
+   fun:g_malloc0
+   fun:pango_language_from_string
+}

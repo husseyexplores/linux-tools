@@ -1,0 +1,5 @@
+# LeakSanitizer suppressions for `make sanitize` runs (LSAN_OPTIONS=suppressions=lsan.supp).
+# cairo 1.18's X backend keeps one small record per font it rendered on the display (~400 bytes
+# each) and never frees it, even after cairo_device_finish() and cairo_debug_reset_static_data().
+# It's a fixed amount at exit, not a leak that grows while qnet runs. Only cairo is suppressed.
+leak:libcairo.so

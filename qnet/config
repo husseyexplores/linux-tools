@@ -1,0 +1,104 @@
+# qnet config. Values below are the defaults.
+# After a change: press Ctrl+Shift+R in qnet (or run `qnet reload`).
+
+# ---- Look
+# Font name + size in points, e.g. "JetBrains Mono 10"
+font = Sans 10
+# Window width at 96 dpi (scaled with Xft.dpi)
+width = 520
+# Process rows in the list (more scroll with the mouse wheel or the arrow keys)
+rows = 8
+
+# ---- Sampling (only while the window is open; hidden, qnet does nothing)
+# Milliseconds between samples
+interval = 1000
+# Samples in the throughput graph (60 x 1 s = the last minute)
+history = 60
+# bytes: KB/s, MB/s.  bits: kb/s, Mb/s (like ISP plans). Ctrl+B switches until qnet restarts.
+units = bytes
+
+# ---- Health checks
+# "Internet" check: an IPv4 address that answers ping
+ping_host = 1.1.1.1
+# Name looked up for the DNS check
+dns_name = example.com
+# DNS server to ask. auto = the one your system uses (with systemd-resolved: its upstream server,
+# since the local stub answers from its cache)
+dns_server = auto
+
+# ---- Layout (px at 96 dpi, scaled with Xft.dpi)
+# box corner radius
+radius = 0
+# window corner radius, 0 = square (the notch uses 75% of it)
+window_radius = 0
+# space between the window edge and the boxes
+window_padding = 6
+# space between the boxes
+row_gap = 6
+# space inside the boxes, left/right and top/bottom
+box_padding_x = 12
+box_padding_y = 9
+# box border width (0 = none)
+border_width = 1
+# window border width (0 = none)
+window_border = 1
+
+# ---- Colors (#rrggbb)
+# true: use the current Omarchy theme's colors and ignore the color_* lines below
+omarchy_theme = false
+# window background
+color_bg = #1b1d23
+# box background
+color_field = #262931
+# borders, hover
+color_border = #3a3f4b
+# window border while qnet has keyboard focus (unfocused: color_border)
+color_border_focused = #4a5872
+# text
+color_text = #e8e8ea
+# labels, quiet rows
+color_muted = #8b919c
+# process bars, pin button, menu check boxes
+color_accent = #6f9fd8
+# download rate and graph
+color_download = #6f9fd8
+# upload rate and graph line
+color_upload = #c58fd8
+# selected process
+color_selection = #2f4f7f
+# status dots: fine / worth a look / the problem
+color_good = #7fc08a
+color_warn = #e0b45e
+color_error = #e0707a
+
+# ---- Behavior
+# Pinned: the window stays up when another window gets focus (only Esc or the x hide it).
+# Unpinned: it hides as soon as it loses focus. This is the state on the first run; after that
+# the pin button (or Ctrl+P, or the menu) toggles it and qnet remembers the last state.
+pinned = true
+# small x (hide) in a tab above the top-right corner
+close_button = true
+# pin toggle left of the x (both off = no tab)
+pin_button = true
+# right-click menu (close, pinned, center, copy addresses / report, end process, units, reload, quit)
+context_menu = true
+# ask before ending a process (Enter or y confirms, Esc or n cancels)
+confirm_kill = true
+
+# ---- Shortcuts
+# Comma-separated combos. Modifiers: ctrl, shift, alt, super.
+# Keys use X11 names: a-z, 0-9, Return, Escape, Delete, F1-F12, space...
+# Setting one replaces that action's defaults; "none" (or nothing) disables it.
+# Up/Down, Page Up/Down and Home/End (move the selection) are fixed.
+key_hide = Escape
+key_copy_ip = ctrl+c
+key_copy_ipv6 = ctrl+6
+key_copy_gateway = ctrl+g
+key_copy_report = ctrl+shift+c
+key_end_process = Delete
+key_units = ctrl+b
+key_reload = ctrl+shift+r
+key_center = ctrl+shift+0
+key_pin = ctrl+p
+# unbound by default
+key_quit =
