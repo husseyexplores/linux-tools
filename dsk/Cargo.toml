@@ -1,5 +1,5 @@
 [package]
-name = "dsk"
+name = "qdsk"
 version = "0.1.0"
 edition = "2021"
 description = "Fast, pretty disk usage explorer and cache cleaner"

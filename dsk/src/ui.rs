@@ -143,7 +143,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
 fn header(f: &mut Frame, area: Rect, app: &mut App) {
     let t = &app.theme;
-    let mut spans = vec![Span::styled(" dsk ", t.badge(t.accent)), Span::raw(" ")];
+    let mut spans = vec![Span::styled(" qdsk ", t.badge(t.accent)), Span::raw(" ")];
     let mut x = area.x + 6;
     let mut tab_hits = vec![];
     for (i, tab) in Tab::ALL.iter().enumerate() {

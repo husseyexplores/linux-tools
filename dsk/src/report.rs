@@ -163,7 +163,7 @@ pub fn run(root: &Path, home: &Path, cfg: &Config, cli: &Cli, mono: bool) -> any
         let sz = s.map(fmt::size).unwrap_or_else(|| "?".into());
         println!("  {:>10}  {:<26} {}", c.p("33", sz), t.name, c.p("2", t.note));
     }
-    println!("  {:>10}  {}", c.p("1;33", fmt::size(sum)), c.p("1", "total — run `dsk` → Clean tab to free it"));
+    println!("  {:>10}  {}", c.p("1;33", fmt::size(sum)), c.p("1", "total — run `qdsk` → Clean tab to free it"));
     if prog.errors.load(Relaxed) > 0 {
         println!("\n{}", c.p("33", format!("⚠ {} unreadable entries (try sudo)", prog.errors.load(Relaxed))));
     }

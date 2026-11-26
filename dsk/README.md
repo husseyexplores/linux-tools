@@ -1,13 +1,13 @@
-# dsk
+# qdsk
 
 Fast, pretty terminal disk-usage explorer and cache cleaner for Linux (Debian/Ubuntu, Arch, Fedora).
 
 ```sh
-./install.sh            # builds + installs to ~/.local/bin/dsk
-dsk                     # scan $HOME
-dsk /                   # whole system (offers to re-run with sudo)
-dsk ~/dev -e '*.iso'    # scan a dir, exclude a glob
-dsk -p                  # plain-text summary   (--json for scripts)
+./install.sh            # builds + installs to ~/.local/bin/qdsk
+qdsk                    # scan $HOME
+qdsk /                  # whole system (offers to re-run with sudo)
+qdsk ~/dev -e '*.iso'   # scan a dir, exclude a glob
+qdsk -p                 # plain-text summary   (--json for scripts)
 ```
 
 ## Tabs
@@ -23,11 +23,11 @@ dsk -p                  # plain-text summary   (--json for scripts)
 
 **Mouse:** click tabs, rows, footer hints and dialog buttons; double-click opens; right-click goes up; wheel scrolls the list under the cursor. Click the mark/checkbox column to toggle.
 
-**Scoped mode:** `dsk <path>` stays inside that path everywhere: no navigating to parents, Overview shows only its filesystem, Clean lists only caches located inside it. Plain `dsk` (no path) is the full-system view.
+**Scoped mode:** `qdsk <path>` stays inside that path everywhere: no navigating to parents, Overview shows only its filesystem, Clean lists only caches located inside it. Plain `qdsk` (no path) is the full-system view.
 
 ## Notes
 - Sizes are real disk usage (allocated blocks); hardlinks are counted once.
 - Pseudo/network filesystems (proc, tmpfs, overlay, squashfs, nfs…) are skipped. `-x` stays on one filesystem.
 - Dev artifacts inside hidden dirs (`~/.cache`, `~/.local`, …) are ignored: they belong to apps, not your projects.
-- Config: `~/.config/dsk/config.toml` (`exclude`, `one_fs`, `hidden_cleaners`, `dev_min_mb`).
-- `NO_COLOR` / `--no-color` for monochrome; `--no-mouse` keeps terminal text selection; `DSK_THREADS=n` to tune.
+- Config: `~/.config/qdsk/config.toml` (`exclude`, `one_fs`, `hidden_cleaners`, `dev_min_mb`).
+- `NO_COLOR` / `--no-color` for monochrome; `--no-mouse` keeps terminal text selection; `QDSK_THREADS=n` to tune.

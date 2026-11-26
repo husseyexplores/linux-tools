@@ -27,7 +27,7 @@ use std::{
 
 /// Fast disk usage explorer & cache cleaner.
 #[derive(Parser, Clone)]
-#[command(name = "dsk", version)]
+#[command(name = "qdsk", version)]
 pub struct Cli {
     /// Directory to scan [default: $HOME]
     pub path: Option<PathBuf>,
@@ -79,10 +79,10 @@ fn user_home() -> PathBuf {
 fn config_path(home: &Path) -> PathBuf {
     if !is_root() {
         if let Some(x) = std::env::var_os("XDG_CONFIG_HOME") {
-            return PathBuf::from(x).join("dsk/config.toml");
+            return PathBuf::from(x).join("qdsk/config.toml");
         }
     }
-    home.join(".config/dsk/config.toml")
+    home.join(".config/qdsk/config.toml")
 }
 
 fn main() -> Result<()> {
@@ -102,11 +102,11 @@ fn main() -> Result<()> {
         }
     }
 
-    // Threads default to core count (DSK_THREADS overrides); scanning is kernel-bound.
+    // Threads default to core count (QDSK_THREADS overrides); scanning is kernel-bound.
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     rayon::ThreadPoolBuilder::new()
         .num_threads(
-            std::env::var("DSK_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(cores.clamp(4, 32)),
+            std::env::var("QDSK_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(cores.clamp(4, 32)),
         )
         .stack_size(16 << 20)
         .build_global()

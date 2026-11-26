@@ -328,7 +328,7 @@ impl App {
 
     fn set_root(&mut self, p: PathBuf) {
         if p == Path::new("/") && !self.is_root {
-            self.toast("Not root: protected dirs are skipped. Run `sudo dsk /` for a full scan", true);
+            self.toast("Not root: protected dirs are skipped. Run `sudo qdsk /` for a full scan", true);
         }
         self.root = p;
         self.tree = None;
@@ -802,7 +802,7 @@ impl App {
             return;
         }
         if self.scoped && matches!(code, KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') | KeyCode::Char('h') | KeyCode::Char('o')) {
-            let msg = format!("Scoped to {} — run `dsk` without a path for all disks", fmt::tilde(&self.root, &self.home));
+            let msg = format!("Scoped to {} — run `qdsk` without a path for all disks", fmt::tilde(&self.root, &self.home));
             self.toast(msg, true);
             return;
         }
@@ -1116,7 +1116,7 @@ impl App {
                 self.toast("Press r to rescan for updated sizes", false);
             }
         }
-        print!("\nPress Enter to return to dsk…");
+        print!("\nPress Enter to return to qdsk…");
         let _ = io::stdout().flush();
         let mut s = String::new();
         let _ = io::stdin().read_line(&mut s);

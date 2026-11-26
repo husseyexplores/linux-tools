@@ -35,7 +35,7 @@ impl Config {
             give_back(dir);
         }
         let body = toml::to_string_pretty(self).unwrap_or_default();
-        fs::write(path, format!("# dsk config\n{body}"))?;
+        fs::write(path, format!("# qdsk config\n{body}"))?;
         give_back(path);
         Ok(())
     }
