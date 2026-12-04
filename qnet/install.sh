@@ -23,7 +23,8 @@ while [ $# -gt 0 ]; do
     --no-setcap) SETCAP=no; shift ;;
     --uninstall)
       "$PREFIX/bin/qnet" quit 2>/dev/null || true
-      rm -f "$PREFIX/bin/qnet" "$PREFIX/bin/qnetd" "$CAP" "$AUTOSTART" "$DESKTOP"
+      rm -f "$PREFIX/bin/qnet" "$PREFIX/bin/qnetd" "$CAP" "$AUTOSTART" "$DESKTOP" "$PREFIX/lib/qnet/qnet-cap.src"
+      rmdir "$PREFIX/lib/qnet" 2>/dev/null || true
       echo "Removed qnet. Left in place: your config ($CONFIG)."
       exit 0 ;;
     *) echo "unknown option: $1"; exit 2 ;;
@@ -175,4 +176,5 @@ Bind a hotkey to: $PREFIX/bin/qnet
   Hyprland / Omarchy: see README.md ("Bind a hotkey")
 EOF
 fi
+command -v curl >/dev/null 2>&1 || echo "Note: the speed test needs curl (install it with your package manager)."
 case ":$PATH:" in *":$PREFIX/bin:"*) ;; *) echo "Note: add $PREFIX/bin to your PATH" ;; esac

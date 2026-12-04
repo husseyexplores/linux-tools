@@ -15,6 +15,7 @@ struct Addr {
     bool operator==(const Addr &o) const { return !memcmp(b, o.b, 16); }
     bool is_v4() const;
     bool is_any() const;  // :: or 0.0.0.0
+    bool is_loopback() const;  // 127.0.0.0/8 or ::1
     static Addr v4(uint32_t net_order);
     std::string str() const;
 };
@@ -28,6 +29,9 @@ struct IfCounters {
 // /proc/net/dev. The file stays open; each call is one pread.
 class DevReader {
   public:
+    DevReader() = default;
+    DevReader(const DevReader &) = delete;  // owns a file descriptor
+    DevReader &operator=(const DevReader &) = delete;
     bool read(std::vector<IfCounters> &out);
     void close();
     ~DevReader() { close(); }
@@ -67,6 +71,9 @@ struct Wifi {
 // nl80211 over generic netlink (no libnl). Falls back to /proc/net/wireless for the signal.
 class Nl80211 {
   public:
+    Nl80211() = default;
+    Nl80211(const Nl80211 &) = delete;  // owns a file descriptor
+    Nl80211 &operator=(const Nl80211 &) = delete;
     bool query(int ifindex, const std::string &ifname, Wifi &out);
     void close();
     ~Nl80211() { close(); }
@@ -93,6 +100,9 @@ struct Sock {
 
 class SockDiag {
   public:
+    SockDiag() = default;
+    SockDiag(const SockDiag &) = delete;  // owns a file descriptor
+    SockDiag &operator=(const SockDiag &) = delete;
     // All TCP sockets (with byte counters) and, if udp, all UDP sockets, IPv4 and IPv6.
     bool dump(std::vector<Sock> &out, bool udp);
     // Fresh counters for these TCP sockets only: one hash lookup each in the kernel instead of
@@ -126,6 +136,9 @@ std::string user_name(uint32_t uid);
 // ICMP echo with an unprivileged ping socket (net.ipv4.ping_group_range). IPv4.
 class Pinger {
   public:
+    Pinger() = default;
+    Pinger(const Pinger &) = delete;  // owns a file descriptor
+    Pinger &operator=(const Pinger &) = delete;
     bool open();  // false (and errno) if ping sockets are not allowed
     void close();
     int fd() const { return fd_; }
@@ -143,6 +156,9 @@ class Pinger {
 // One DNS query (type A) over UDP at a time.
 class DnsProbe {
   public:
+    DnsProbe() = default;
+    DnsProbe(const DnsProbe &) = delete;  // owns a file descriptor
+    DnsProbe &operator=(const DnsProbe &) = delete;
     bool start(const std::string &server, const std::string &name, double &sent_ms);  // false: bad server/name
     void close();
     int fd() const { return fd_; }

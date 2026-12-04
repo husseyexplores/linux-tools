@@ -26,6 +26,26 @@ dns_name = example.com
 # since the local stub answers from its cache)
 dns_server = auto
 
+# ---- Speed test (runs only when you start it: the Start button or Ctrl+T)
+# Downloads, then uploads, over parallel HTTPS transfers (it needs curl). Uses data: about
+# seconds x your speed in each direction (8 s at 100 Mb/s: ~100 MB down).
+speed_test = true
+# seconds per direction (3-60); the first 1.5 s of each are left out (TCP still speeding up)
+speed_test_seconds = 8
+# parallel transfers (1-16)
+speed_test_streams = 4
+# The server: auto = the nearest that answers (qnet measures the connect time to each one first,
+# and moves on to the next if a server refuses or rate-limits). Or (part of) a name from the list
+# you get by clicking the server name in qnet, e.g. "Cloudflare" or "frankfurt". Picking one there
+# is remembered and wins over this line.
+speed_test_server = auto
+# Your own server, added to the list as "Custom": a URL that serves a big download, one that
+# accepts POST uploads (4 MB each), and optionally a small URL for the nearness check (default:
+# the upload URL). E.g. a LibreSpeed backend: .../garbage.php?ckSize=100 and .../empty.php
+speed_test_down_url =
+speed_test_up_url =
+speed_test_ping_url =
+
 # ---- Layout (px at 96 dpi, scaled with Xft.dpi)
 # box corner radius
 radius = 0
@@ -100,5 +120,8 @@ key_units = ctrl+b
 key_reload = ctrl+shift+r
 key_center = ctrl+shift+0
 key_pin = ctrl+p
+# start / stop the speed test
+key_speed_test = ctrl+t
 # unbound by default
+key_speed_test_reset =
 key_quit =

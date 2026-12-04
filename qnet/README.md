@@ -7,6 +7,7 @@ A tiny popup network monitor for Linux (X11). Press a hotkey and one window answ
 - **Health checks**: ping to your router and to the internet (1.1.1.1), with loss and jitter, and how long a DNS lookup takes.
 - **A hint** that names the likely culprit: *Wi-Fi* (weak signal, retries, slow link to the router), *the local network or router*, *the ISP* (router fine, internet not), *DNS*, or *a busy link* (one program using most of it while latency goes up).
 - **Bandwidth per process**, busiest first, like nethogs but readable. Right-click a process to end it (asks first).
+- **A speed test** on demand: download and upload speed, and how much latency grows while the link is full (bufferbloat). Click Start (or Ctrl+T); Stop and Reset are next to it.
 
 Esc hides it. While hidden it does nothing at all: no sampling, no timers, no open sockets.
 
@@ -46,7 +47,7 @@ qnetd &                            # start it hidden (or log out and back in, se
 ```
 `make clean` removes `build/`. `make sanitize` builds `build/san/` with AddressSanitizer and UBSan (see [Testing](#testing)). A manual install doesn't copy the config; do it yourself if you want it: `install -Dm644 config ~/.config/qnet/config`. After a rebuild, always run `qnet quit` first. The running daemon keeps the old binary until it restarts.
 
-`make install` replaces `qnet-cap` only when it changed, because replacing the file drops its capability. When it did change, `install.sh` asks to set it again.
+`make install` replaces `qnet-cap` only when its source changed (a hash in `~/.local/lib/qnet/qnet-cap.src` records what's installed), because replacing the file drops its capability. A compiler update alone doesn't count. When it did change, `install.sh` asks to set it again.
 
 What gets installed:
 | Path | What |
@@ -57,7 +58,8 @@ What gets installed:
 | `~/.config/autostart/qnet.desktop` | starts `qnetd` hidden at login (written by `install.sh`) |
 | `~/.local/share/applications/qnet.desktop` | app launcher entry (written by `install.sh`) |
 | `~/.config/qnet/config` | copied from [`config`](config) by `install.sh`, only if you don't have one yet (an existing file or stow symlink is never touched) |
-| `~/.local/state/qnet/state` | the pin button's last state |
+| `~/.local/state/qnet/state` | the pin button's last state and the speed test server you picked |
+| `~/.local/lib/qnet/qnet-cap.src` | which `qnet-cap` source is installed (so updates keep its capability when it didn't change) |
 
 If you install by hand, create the autostart entry yourself so the first hotkey press after login is instant too. It's optional: without it, the first `qnet` starts the daemon, which shows the window in about 100 ms.
 ```ini
@@ -135,7 +137,14 @@ Everything except one part runs as you, without any privilege: the window, throu
 
    `install.sh` asks before running `sudo setcap cap_net_raw=ep ~/.local/bin/qnet-cap`. Without it, qnet falls back to (1) by itself and says so in the footer. File capabilities don't work on filesystems mounted `nosuid`; then qnet also falls back to (1).
 
-   The capability is stored on the file, so you set it once: it survives reboots and restarts. Replacing or changing the file drops it. `install.sh` replaces `qnet-cap` only when it changed, and then asks again. After a manual `make install`, if the footer says "TCP only", run the setcap line again.
+   **What `sudo setcap cap_net_raw=ep ~/.local/bin/qnet-cap` does.** Linux splits root's powers into separate *capabilities*. `setcap` attaches exactly one of them to one file, stored in the file's extended attributes (`security.capability`):
+   - `cap_net_raw` is the power to open raw/packet sockets, i.e. to see network packets (what `ping` and `tcpdump` use).
+   - `=ep`: **e**ffective (active as soon as the program starts) and **p**ermitted (allowed to have it).
+   - Only `qnet-cap` gets it, not `qnet` or `qnetd`. `sudo` is needed once, to change the file's attributes.
+
+   What it doesn't do: the helper does **not** run as root. It still runs as you, with no other power: it can't read other files, change settings or signal other users' processes. And it holds even this one only until its packet socket is open (see above).
+
+   The capability is stored on the file, so you set it once: it survives reboots and restarts. Changing or replacing the file removes it (the kernel clears it on any write), so nobody can swap in another program and keep the privilege. `install.sh` replaces `qnet-cap` only when its source changed, and then asks again. After a manual `make install`, if the footer says "TCP only", run the setcap line again.
    ```sh
    sudo setcap cap_net_raw=ep ~/.local/bin/qnet-cap   # enable all-traffic mode
    getcap ~/.local/bin/qnet-cap                       # check: prints "cap_net_raw=ep" when set
@@ -169,25 +178,44 @@ Either way, processes of **other users** (root daemons, `systemd-resolved`) appe
 | Ctrl+6 | copy the IPv6 address |
 | Ctrl+G | copy the gateway (router) address |
 | Ctrl+Shift+C | copy a report of everything qnet shows (handy for a support chat or a bug report) |
+| Ctrl+T, the Start / Stop button | start or stop the speed test. Reset (next to it after a test) clears the result |
 | Ctrl+B | rates in bits/s (Mb/s, like ISP plans) or bytes/s (MB/s), until qnet restarts |
 | Ctrl+Shift+R | reload the config |
 | Ctrl+P, the pin left of the × | pin / unpin: pinned (the default) stays up when you click another window, only Esc or × hide it; unpinned hides as soon as it loses focus. The last state is remembered |
 | Ctrl+Shift+0 | center the window again |
 | Mouse wheel over the list | scroll it |
 | Drag the background or the top-right tab | move the window anywhere |
-| Right-click | menu: Close, Pinned, Center, Copy local IP / IPv6 address / gateway / report, End *process*…, Rates in bits/s, Reload config, Quit qnet (Up/Down + Enter work too, Esc closes it). Right-clicking a process selects it first |
+| Right-click | menu: Close, Pinned, Center, Copy local IP / IPv6 address / gateway / report, End *process*…, Start/Stop speed test, Clear speed test, Rates in bits/s, Reload config, Quit qnet (Up/Down + Enter work too, Esc closes it). Right-clicking a process selects it first |
 
 What the window shows, top to bottom:
 - **↓ / ↑**: the default-route interface's throughput, and its graph over `history` samples (scaled to the peak shown on the right).
 - **The link**, with a dot for the Wi-Fi signal: green from −74 dBm up, yellow −75 to −81, red −82 and below. "resent" is the share of sent Wi-Fi frames that needed a retry (interference or distance); above 25% it's flagged.
 - **Router · Internet · DNS**: the last round trip, loss over the last 20 probes, and jitter (shown from 5 ms). The dots: router yellow above 30 ms average, 20 ms jitter or 10% loss; internet yellow above 150 ms, 40 ms jitter or 5% loss; red at 50% loss. DNS yellow above 300 ms or one failed lookup, red after two failures in a row.
 - **The hint**, from the checks above in this order: no connection, the router doesn't answer, weak Wi-Fi signal, many Wi-Fi retries, slow link to the router, the internet doesn't answer or is slow (or "Link busy" if one program uses most of a busy link while latency is up), DNS fails or is slow, else "Looks healthy".
+- **Speed test**: see [Speed test](#speed-test).
 - **Processes**: smoothed rates, busiest first. Programs with several processes are one row (`×3`); the bar under a name is its share of the traffic. A program shows for a few seconds after it goes quiet.
+
+## Speed test
+Click **Start** (or press Ctrl+T). qnet downloads for 8 seconds, then uploads for 8 seconds, each over 4 parallel HTTPS transfers, and shows the speed live with a progress bar. **Stop** ends it early and keeps what was measured; **Again** runs it once more; **Reset** clears the result. The result stays until qnet quits, also while the window is hidden. Hiding the window stops a test that is running.
+
+- **Speed**: what the interface carried, read from its byte counters like the rest of qnet. The first 1.5 s of each direction are left out, while TCP is still speeding up. Other traffic at the same time counts too, as with any speed test.
+- **Latency under load**: during the test, the internet ping runs 4 times a second. The result shows the idle round trip and the median while the link was full, e.g. `ping 5 ms → 38 ms loaded`. That growth is *bufferbloat*: queues in the router or modem filling up, which makes calls and games lag whenever something downloads. It turns yellow from 60 ms added, red from 200 ms.
+- **Servers**: click the server name in the box (`Speed test · Auto (nearest server) ▾`) to pick one. The choice is remembered. The list:
+  - **Cloudflare**, the endpoints speed.cloudflare.com uses: a data center in most big cities, so usually the nearest. It rate-limits a connection that runs many tests (HTTP 429, for about an hour).
+  - **Public LibreSpeed servers** in Europe and the US, run by hosting companies and universities for any client (librespeed.org).
+  - **Your own** (`speed_test_down_url` / `speed_test_up_url` in the config), shown as "Custom".
+- **Auto** (the default) first measures the TCP handshake to every server (about a second, "Finding the nearest server…") and tests against the nearest. If a server refuses or rate-limits, qnet moves on to the next nearest by itself; the copied report lists the servers it skipped and why. With a server picked by hand there's no fallback: its error is shown ("rate-limited (too many tests from this connection, try later)").
+- Nothing is contacted until you start a test.
+- **Data**: about the test length times your speed, in each direction (8 s at 100 Mb/s is ~100 MB down). Mind metered connections.
+- **How**: the transfers run as `curl` processes (so qnet carries no TLS code of its own). They're the `curl ×4` row in the process list while the test runs, and they're killed when it ends. Each curl makes request after request over one connection, so a fast link isn't slowed by connection setup. Uploads are 4 MB requests (some servers refuse bigger ones) of zeros from a sparse in-memory file, which takes no memory. Needs `curl`, which is installed almost everywhere.
+- After the test the health checks start over, so the probes sent while the link was full don't make it look slow.
+
+`qnetd --speed-test` runs it without a window and prints the result after the report.
 
 ## Commands
 `qnet [toggle|show|hide|quit|reload]`. `toggle` is the default: it shows the window, or hides it if it's already focused. `quit` stops the background process.
 
-`qnetd --report [seconds]` prints a report without a window (see Troubleshooting).
+`qnetd --report [seconds]` prints a report without a window (see Troubleshooting); `qnetd --speed-test` adds a speed test to it.
 
 ## Config: `~/.config/qnet/config`
 Every option is optional; leave out what you don't change. `#` starts a comment, either on its own line or after a value (`rows = 10  # note`).
@@ -206,6 +234,15 @@ units = bytes               # bytes (MB/s) or bits (Mb/s)
 ping_host = 1.1.1.1         # "internet" check: an IPv4 address that answers ping
 dns_name = example.com      # name looked up for the DNS check
 dns_server = auto           # auto = your system's resolver (systemd-resolved's upstream)
+
+# Speed test (only when you start it)
+speed_test = true           # show the speed test box
+speed_test_seconds = 8      # per direction (3-60)
+speed_test_streams = 4      # parallel transfers (1-16)
+speed_test_server = auto     # or (part of) a server's name; picking one in qnet wins
+speed_test_down_url =        # your own server ("Custom"): big download URL,
+speed_test_up_url =          # POST upload URL,
+speed_test_ping_url =        # and optionally a small URL for the nearness check
 
 # Layout (px at 96 dpi)
 radius = 0                  # box corner radius
@@ -273,6 +310,8 @@ key_units = ctrl+b
 key_reload = ctrl+shift+r
 key_center = ctrl+shift+0
 key_pin = ctrl+p
+key_speed_test = ctrl+t                # start / stop
+key_speed_test_reset =               # unbound by default (the Reset button)
 key_quit =                           # unbound by default (stops the daemon)
 ```
 Shortcuts with Shift match the unshifted key too, so `ctrl+shift+0` works even though Shift+0 types `)`. To see typos in shortcut names, run `qnet quit; QNET_DEBUG=1 qnetd --show`.
@@ -281,7 +320,7 @@ Shortcuts with Shift match the unshifted key too, so `ctrl+shift+0` works even t
 Press **Ctrl+Shift+R** in qnet, or run `qnet reload`. Everything applies right away, including the font, width, checks and sampling interval.
 
 ## Testing
-`make sanitize` builds `build/san/qnetd`, `build/san/qnet` and `build/san/qnet-cap` with AddressSanitizer, UBSan and bounds-checked C++ containers. qnet was run that way, and under valgrind, through the window (menu, ending a process, copies, reload, repeated show/hide), the headless report, and the capture helper. The helper was tested in a user and network namespace (`unshare -rn` with a veth pair), where it gets `cap_net_raw` without sudo. `lsan.supp` and `valgrind.supp` hold the only suppressions: memory that cairo's X backend and pango keep until exit, a fixed amount.
+`make sanitize` builds `build/san/qnetd`, `build/san/qnet` and `build/san/qnet-cap` with AddressSanitizer, UBSan and bounds-checked C++ containers. qnet was run that way, and under valgrind, through the window (menu, ending a process, copies, reload, repeated show/hide, the speed test: start, stop, again, reset, hiding mid-test), the headless report and speed test, and the capture helper. The helper was tested in a user and network namespace (`unshare -rn` with a veth pair), where it gets `cap_net_raw` without sudo. `lsan.supp` and `valgrind.supp` hold the only suppressions: memory that cairo's X backend and pango keep until exit, a fixed amount.
 ```sh
 LSAN_OPTIONS=suppressions=$PWD/lsan.supp QNET_CAP=$PWD/build/san/qnet-cap build/san/qnetd --show
 ```

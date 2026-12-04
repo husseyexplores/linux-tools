@@ -125,6 +125,8 @@ void Monitor::stop() {
     decltype(wild_)().swap(wild_);
     std::vector<FlowRec>().swap(batch_);
     std::deque<double>().swap(dns_hist_);
+    fast_ping_ = false;
+    std::vector<double>().swap(inet_rtts_);
     ping_router_ = Pinged{};
     ping_inet_ = Pinged{};
     s_ = Snapshot{};
@@ -441,6 +443,19 @@ void Monitor::finalize(double dt, bool tcp_mode, double now) {
         double rx = 0, tx = 0;
         for (auto &kv : groups_)
             if (!kv.second.other) rx += kv.second.acc_rx, tx += kv.second.acc_tx;
+        // A connection first seen by a full dump brings all its bytes so far at once (it may have
+        // started a few samples ago). Processes can't have moved more than the interface did, so
+        // scale such an interval down to it (headers make the interface count a bit higher).
+        auto cap = [&](double sum, double iface, double Group::*acc) {
+            if (sum <= iface * 1.02 || sum <= 0) return;
+            double k = iface / sum;
+            for (auto &kv : groups_)
+                if (!kv.second.other) kv.second.*acc *= k;
+        };
+        cap(rx, iface_rx_acc_, &Group::acc_rx);
+        cap(tx, iface_tx_acc_, &Group::acc_tx);
+        rx = std::min(rx, iface_rx_acc_);
+        tx = std::min(tx, iface_tx_acc_);
         Group &o = other_group();
         o.acc_rx = std::max(0.0, iface_rx_acc_ - rx);
         o.acc_tx = std::max(0.0, iface_tx_acc_ - tx);
@@ -551,7 +566,7 @@ void Monitor::sample(double now) {
     if (full || capture) next_tcp_.clear();
     else next_tcp_ = prev_tcp_;  // sockets not asked about keep their last counters
     for (const Sock &k : socks_) {
-        if (!k.have_bytes) continue;
+        if (!k.have_bytes || k.laddr.is_loopback()) continue;  // loopback never touches the interface
         next_tcp_[k.cookie] = {k.rx, k.tx};
         if (capture) continue;
         if (!tcp_baseline_) {  // the first dump: every socket may be the busy one
@@ -669,7 +684,7 @@ void Monitor::send_pings(double now) {
         fewest = std::min(fewest, p->count);
         if (!pinger_.send(p->addr, seq, p->win.back().sent_real)) p->win.back().rtt = -2;  // e.g. no route: lost
     }
-    t_ping_ = now + (fewest < 4 ? 250 : 1000);  // a fast start, so numbers show within a second
+    t_ping_ = now + (fewest < 4 || fast_ping_ ? 250 : 1000);  // a fast start, so numbers show within a second
     refresh_checks();
 }
 
@@ -679,7 +694,26 @@ void Monitor::on_ping_reply(uint32_t src, uint16_t seq, double recv_real) {
         for (Probe &pr : p->win)
             if (pr.seq == seq && pr.rtt == -1) {
                 pr.rtt = std::clamp(recv_real - pr.sent_real, 0.0, PING_TIMEOUT);
+                if (fast_ping_ && p == &ping_inet_ && inet_rtts_.size() < 1000) inet_rtts_.push_back(pr.rtt);
             }
+    }
+}
+
+void Monitor::set_fast_ping(bool on, double now) {
+    if (on == fast_ping_) return;
+    fast_ping_ = on;
+    inet_rtts_.clear();
+    if (on) t_ping_ = std::min(t_ping_, now);
+    else {
+        // The probes sent while the speed test filled the link say nothing about it now: start
+        // the checks over (with their quick first burst) instead of showing "slow" for 20 s.
+        for (Pinged *p : {&ping_router_, &ping_inet_}) {
+            p->win.clear();
+            p->count = 0;
+        }
+        t_ping_ = now;
+        refresh_checks();
+        changed_ = true;
     }
 }
 

@@ -37,6 +37,10 @@ bool Addr::is_any() const {
     static const uint8_t z[16] = {};
     return !memcmp(b, z, 16) || (is_v4() && !memcmp(b + 12, z, 4));
 }
+bool Addr::is_loopback() const {
+    static const uint8_t one[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    return !memcmp(b, one, 16) || (is_v4() && b[12] == 127);
+}
 Addr Addr::v4(uint32_t net_order) {
     Addr a;
     memcpy(a.b, V4_PREFIX, 12);

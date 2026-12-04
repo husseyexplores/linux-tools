@@ -55,6 +55,9 @@ std::string fmt_ms(double ms);
 
 class Monitor {
   public:
+    Monitor() = default;
+    Monitor(const Monitor &) = delete;  // owns sockets and the helper process
+    Monitor &operator=(const Monitor &) = delete;
     void start(const Config &cfg, double now);
     void stop();
     bool running() const { return running_; }
@@ -70,6 +73,12 @@ class Monitor {
     }
     const Snapshot &snap() const { return s_; }
     void set_bits(bool b) { cfg_.bits = b; }
+    // During a speed test: ping 4x a second, and hand over each internet round trip (ms).
+    void set_fast_ping(bool on, double now);
+    void take_inet_rtts(std::vector<double> &out) {
+        out.swap(inet_rtts_);
+        inet_rtts_.clear();
+    }
     std::string report() const;
     ~Monitor() { stop(); }
 
@@ -195,6 +204,8 @@ class Monitor {
     int ping_errno_ = 0;
     Pinged ping_router_, ping_inet_;
     uint16_t seq_ = 0;
+    bool fast_ping_ = false;
+    std::vector<double> inet_rtts_;  // collected only while fast_ping_
 
     DnsProbe dnsq_;
     bool dns_pending_ = false;

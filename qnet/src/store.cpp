@@ -179,6 +179,13 @@ Config load_config() {
         else if (k == "pin_button") c.pin_button = parse_bool(v);
         else if (k == "context_menu") c.context_menu = parse_bool(v);
         else if (k == "confirm_kill") c.confirm_kill = parse_bool(v);
+        else if (k == "speed_test") c.speed_test = parse_bool(v);
+        else if (k == "speed_test_seconds") inum(c.speed_test_seconds, 3, 60);
+        else if (k == "speed_test_streams") inum(c.speed_test_streams, 1, 16);
+        else if (k == "speed_test_server") c.speed_test_server = v.substr(0, 200);
+        else if (k == "speed_test_down_url" && v.rfind("http", 0) == 0) c.speed_test_down_url = v.substr(0, 2000);
+        else if (k == "speed_test_up_url" && v.rfind("http", 0) == 0) c.speed_test_up_url = v.substr(0, 2000);
+        else if (k == "speed_test_ping_url" && v.rfind("http", 0) == 0) c.speed_test_ping_url = v.substr(0, 2000);
         else if (k == "omarchy_theme") c.omarchy_theme = parse_bool(v);
         else if (k == "color_bg") parse_color(v, c.bg);
         else if (k == "color_field") parse_color(v, c.field);
@@ -198,24 +205,36 @@ Config load_config() {
     return c;
 }
 
-int load_pinned() {
+// "qnet 1", then "key value" lines. Unknown lines are ignored.
+State load_state() {
+    State st;
     std::string t;
-    if (!read_file(state_dir() + "/state", t, 4096)) return -1;
-    size_t p = t.find("pinned ");
-    if (p == std::string::npos || p + 7 >= t.size()) return -1;
-    return t[p + 7] == '1' ? 1 : 0;
+    if (!read_file(state_dir() + "/state", t, 4096)) return st;
+    size_t pos = 0;
+    while (pos < t.size()) {
+        size_t nl = t.find('\n', pos);
+        if (nl == std::string::npos) nl = t.size();
+        std::string line = t.substr(pos, nl - pos);
+        pos = nl + 1;
+        if (line.rfind("pinned ", 0) == 0 && line.size() > 7) st.pinned = line[7] == '1' ? 1 : 0;
+        else if (line.rfind("speed_server ", 0) == 0) st.speed_server = line.substr(13, 200);
+    }
+    return st;
 }
 
 // Atomic: temp file + rename, so a crash leaves the old or the new file.
-void save_pinned(bool pinned) {
+void save_state(const State &st) {
     std::string dir = state_dir();
     mkdirs(dir);
     std::string path = dir + "/state", tmp = path + ".tmp";
     int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (fd < 0) return;
-    char buf[32];
-    int n = snprintf(buf, sizeof buf, "qnet 1\npinned %d\n", pinned ? 1 : 0);
-    bool ok = n > 0 && write(fd, buf, (size_t)n) == n;
+    std::string out = "qnet 1\npinned " + std::string(st.pinned == 1 ? "1" : "0") + "\n";
+    std::string name;  // one line: no newlines in it
+    for (char c : st.speed_server.substr(0, 200))
+        if (c != '\n' && c != '\r') name += c;
+    if (!name.empty()) out += "speed_server " + name + "\n";
+    bool ok = write(fd, out.data(), out.size()) == (ssize_t)out.size();
     ok = close(fd) == 0 && ok;
     if (!ok || rename(tmp.c_str(), path.c_str()) != 0) unlink(tmp.c_str());
 }

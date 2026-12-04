@@ -11,7 +11,7 @@ LDFLAGS  += $(OPT) -Wl,--as-needed -Wl,-O1
 # The privileged helper gets the usual hardening on top.
 HARDEN   := -fstack-protector-strong -D_FORTIFY_SOURCE=3 -fPIE -pie -Wl,-z,relro,-z,now
 
-DAEMON_SRC := src/main.cpp src/monitor.cpp src/net.cpp src/store.cpp
+DAEMON_SRC := src/main.cpp src/monitor.cpp src/net.cpp src/speedtest.cpp src/store.cpp
 DAEMON_OBJ := $(DAEMON_SRC:src/%.cpp=build/%.o)
 
 # Sanitizer build for testing: build/san/ (ASan + UBSan, bounds-checked std containers).
@@ -50,12 +50,22 @@ build/san/%.o: src/%.cpp src/*.h | build/san
 build build/san:
 	mkdir -p $@
 
-# qnet-cap is installed only when it changed: replacing the file drops the capability that
-# install.sh set on it, and setting it again needs sudo.
+# qnet-cap is replaced only when its source or build flags changed (a stamp next to it holds their
+# hash): replacing the file drops the capability install.sh set on it, and setting it again needs
+# sudo. A compiler update alone produces a different binary, but no reason to ask again.
+CAP_BIN   := $(DESTDIR)$(PREFIX)/bin/qnet-cap
+CAP_STAMP := $(DESTDIR)$(PREFIX)/lib/qnet/qnet-cap.src
 install: all
 	install -Dm755 build/qnet $(DESTDIR)$(PREFIX)/bin/qnet
 	install -Dm755 build/qnetd $(DESTDIR)$(PREFIX)/bin/qnetd
-	cmp -s build/qnet-cap $(DESTDIR)$(PREFIX)/bin/qnet-cap || install -Dm700 build/qnet-cap $(DESTDIR)$(PREFIX)/bin/qnet-cap
+	@h=$$({ cat src/cap.c src/common.h; echo '$(CC) $(CFLAGS) $(HARDEN) $(LDFLAGS)'; } | sha256sum | cut -d' ' -f1); \
+	if [ -x "$(CAP_BIN)" ] && { [ "$$(cat "$(CAP_STAMP)" 2>/dev/null)" = "$$h" ] || cmp -s build/qnet-cap "$(CAP_BIN)"; }; then \
+	  echo "qnet-cap: source unchanged, kept (and its capability)"; \
+	else \
+	  echo "install -Dm700 build/qnet-cap $(CAP_BIN)"; \
+	  install -Dm700 build/qnet-cap "$(CAP_BIN)"; \
+	fi; \
+	install -Dm644 /dev/null "$(CAP_STAMP)" && echo "$$h" > "$(CAP_STAMP)"
 
 clean:
 	rm -rf build

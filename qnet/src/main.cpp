@@ -3,6 +3,7 @@
 #include "common.h"
 #include "monitor.h"
 #include "net.h"
+#include "speedtest.h"
 #include "store.h"
 
 #include <X11/Xatom.h>
@@ -54,6 +55,26 @@ static bool debug() {
 
 static Config cfg;
 static Monitor mon;
+static SpeedTest speed;  // its result stays while qnetd runs; a running test stops when the window hides
+static std::vector<SpeedServer> servers;  // built-in + the config's own
+static int speed_choice = -1;             // index into servers, -1 = auto (nearest)
+static State state;                       // remembered between runs (pin, picked server)
+
+// The server named in the state file (picked in the menu), else in the config: "auto", an exact
+// name, or a part of one ("frankfurt").
+static void resolve_speed_choice() {
+    auto lower = [](std::string s) {
+        for (auto &c : s) c = (char)tolower((unsigned char)c);
+        return s;
+    };
+    std::string want = lower(!state.speed_server.empty() ? state.speed_server : cfg.speed_test_server);
+    speed_choice = -1;
+    if (want.empty() || want == "auto") return;
+    for (size_t i = 0; i < servers.size(); i++)
+        if (lower(servers[i].name) == want) speed_choice = (int)i;
+    for (size_t i = 0; i < servers.size() && speed_choice < 0; i++)
+        if (lower(servers[i].name).find(want) != std::string::npos) speed_choice = (int)i;
+}
 
 // X / drawing
 static Display *dpy;
@@ -134,8 +155,13 @@ static Box health_box() {
     Box h = head_box();
     return {pad, h.y + h.h + gap, W - 2 * pad, std::round(2 * vpad + small_h + 2 * scale + line_h + 8 * scale + line_h)};
 }
-static Box list_box() {
+static Box speed_box() {
     Box h = health_box();
+    if (!cfg.speed_test) return {pad, h.y + h.h, W - 2 * pad, 0};
+    return {pad, h.y + h.h + gap, W - 2 * pad, std::round(2 * vpad + small_h + 3 * scale + line_h)};
+}
+static Box list_box() {
+    Box h = speed_box();
     return {pad, h.y + h.h + gap, W - 2 * pad, std::round(2 * vpad + small_h + 4 * scale + cfg.rows * row_h + 6 * scale + small_h)};
 }
 static int window_height() {
@@ -175,7 +201,7 @@ static void compute_metrics() {
     W = (int)std::round(cfg.width * scale);
 }
 
-enum { HIT_NONE, HIT_CLOSE, HIT_PIN, HIT_CONFIRM_YES, HIT_CONFIRM_NO };
+enum { HIT_NONE, HIT_CLOSE, HIT_PIN, HIT_CONFIRM_YES, HIT_CONFIRM_NO, HIT_SPEED_GO, HIT_SPEED_RESET, HIT_SPEED_SERVER };
 static Box overlay_rect(int slot) {
     double d = std::round(OB_D * scale);
     return {W - d - slot * d, 0, d, d};
@@ -198,7 +224,20 @@ struct TextSlot {
 static std::deque<TextSlot> slots;
 static size_t slot_i = 0;
 
+static PangoLayout *measure_lay;  // for text widths outside a frame (hit tests)
+
+static double text_width(PangoFontDescription *f, const std::string &s) {
+    if (!measure_lay) measure_lay = pango_layout_new(pctx);
+    pango_layout_set_font_description(measure_lay, f);
+    pango_layout_set_text(measure_lay, s.data(), (int)s.size());
+    int w = 0, h = 0;
+    pango_layout_get_pixel_size(measure_lay, &w, &h);
+    return w;
+}
+
 static void free_slots() {
+    if (measure_lay) g_object_unref(measure_lay);
+    measure_lay = nullptr;
     for (auto &s : slots)
         if (s.lay) g_object_unref(s.lay);
     slots.clear();
@@ -475,10 +514,158 @@ static void draw_health(cairo_t *cr) {
     draw_check(cr, x + 2 * (cw + cg), y, cw, "DNS", s.dns);
     y += small_h + std::round(2 * scale) + line_h + std::round(8 * scale);
     double dr = std::round(4 * scale);
-    dot(cr, x + dr, y + line_h / 2, dr, level_color(s.hint_level));
+    dot(cr, x + dr, y + line_h / 2, dr, speed.running() ? cfg.dim : level_color(s.hint_level));
     double tx = x + 2 * dr + std::round(7 * scale);
+    if (speed.running()) {  // the test fills the link on purpose: no diagnosis meanwhile
+        show_text(cr, text(fdesc, "Speed test running: the checks show latency under load", (int)(x + iw - tx)), tx, y, cfg.dim);
+        return;
+    }
     show_text(cr, text(fdesc, s.hint.empty() ? "Measuring…" : s.hint, (int)(x + iw - tx)), tx, y,
               s.hint_level >= 1 ? level_color(s.hint_level) : cfg.fg);
+}
+
+// ---- the speed test box
+
+
+// Its buttons, right-aligned and centered in the box: Start/Stop, and Reset once there's a result.
+static bool speed_has_result() { return speed.phase == SpeedTest::DONE || speed.phase == SpeedTest::FAILED; }
+static Box speed_btn(bool reset) {
+    Box b = speed_box();
+    double bw = std::round(58 * scale), bh = small_h + std::round(6 * scale), sp = std::round(6 * scale);
+    double x = b.x + b.w - hpad - bw - (reset ? 0 : (speed_has_result() ? bw + sp : 0));
+    return {x, b.y + std::round((b.h - bh) / 2), bw, bh};
+}
+
+static std::string speed_summary(const SpeedTest &speed, bool plain) {
+    char b[160];
+    std::string s;
+    if (speed.down >= 0) s += (plain ? "down " : "↓ ") + fmt_rate(speed.down, cfg.bits);
+    if (speed.up >= 0) s += std::string(s.empty() ? "" : plain ? ", " : "   ") + (plain ? "up " : "↑ ") + fmt_rate(speed.up, cfg.bits);
+    double loaded = std::max(speed.loaded_down_ms, speed.loaded_up_ms);
+    if (loaded >= 0) {
+        if (speed.idle_ms >= 0) snprintf(b, sizeof b, "ping %s idle, %s loaded", fmt_ms(speed.idle_ms).c_str(), fmt_ms(loaded).c_str());
+        else snprintf(b, sizeof b, "ping %s loaded", fmt_ms(loaded).c_str());
+        s += std::string(s.empty() ? "" : plain ? "; " : "  ·  ") + b;
+    }
+    if (speed.stopped) s += " (stopped)";
+    return s;
+}
+
+static std::string choice_name() { return speed_choice >= 0 ? servers[(size_t)speed_choice].name : "Auto (nearest server)"; }
+
+// The box's first line: the server a result came from, else the one picked.
+static std::string speed_label() {
+    std::string n = !speed.server.empty() && speed.phase != SpeedTest::IDLE ? speed.server : choice_name();
+    return "Speed test · " + n + " ▾";
+}
+
+static Box speed_label_box() {
+    Box b = speed_box();
+    Box go = speed_btn(false);
+    double w = go.x - b.x - hpad - std::round(10 * scale);
+    return {b.x + hpad - 3, b.y + vpad - 3, std::min(text_width(small_font, speed_label()), w) + 6, small_h + 6};
+}
+
+static std::string speed_report(const SpeedTest &t) {
+    std::string r = "Speed test (" + (t.server.empty() ? choice_name() : t.server) + "): " +
+                    (t.phase == SpeedTest::FAILED ? t.error : speed_summary(t, true)) + "\n";
+    if (!t.skipped.empty()) r += "  skipped: " + t.skipped + "\n";
+    return r;
+}
+
+// Latency under load against idle: how much the link's queues grow when it's full (bufferbloat).
+static int bloat_level() {
+    double loaded = std::max(speed.loaded_down_ms, speed.loaded_up_ms);
+    if (loaded < 0 || speed.idle_ms < 0) return -1;
+    double extra = loaded - speed.idle_ms;
+    return extra >= 200 ? 2 : extra >= 60 ? 1 : 0;
+}
+
+static void draw_speed(cairo_t *cr) {
+    if (!cfg.speed_test) return;
+    Box b = speed_box();
+    field_box(cr, b);
+    double x = b.x + hpad, y = b.y + vpad;
+    Box go = speed_btn(false);
+    double tw = go.x - x - std::round(10 * scale);
+    {  // "Speed test · server ▾": click to pick the server
+        bool hov = hover_btn == HIT_SPEED_SERVER || press_btn == HIT_SPEED_SERVER;
+        show_text(cr, text(small_font, speed_label(), (int)tw), x, y, hov ? cfg.fg : cfg.dim);
+    }
+    y += small_h + std::round(3 * scale);
+    char buf[160];
+    switch (speed.phase) {
+    case SpeedTest::IDLE:
+        snprintf(buf, sizeof buf, "Download, then upload, %d s each", cfg.speed_test_seconds);
+        show_text(cr, text(fdesc, buf, (int)tw), x, y, cfg.dim);
+        break;
+    case SpeedTest::PICK: show_text(cr, text(fdesc, "Finding the nearest server…", (int)tw), x, y, cfg.dim); break;
+    case SpeedTest::DOWN:
+    case SpeedTest::UP: {
+        double dx = x;
+        if (speed.phase == SpeedTest::UP && speed.down >= 0) {
+            TextSlot &t = text(fdesc, "↓ " + fmt_rate(speed.down, cfg.bits));
+            show_text(cr, t, dx, y, cfg.download);
+            dx += t.w + std::round(14 * scale);
+        }
+        bool dn = speed.phase == SpeedTest::DOWN;
+        std::string s = std::string(dn ? "↓ " : "↑ ") + (speed.live > 0 ? fmt_rate(speed.live, cfg.bits) : std::string("…")) +
+                        (dn ? "  testing download" : "  testing upload");
+        show_text(cr, text(fdesc, s, (int)(x + tw - dx)), dx, y, dn ? cfg.download : cfg.upload);
+        // progress along the bottom edge of the box
+        double ph = std::max(2.0, std::round(2 * scale)), inset = std::round(4 * scale);
+        set_color(cr, cfg.border, 0.6);
+        cairo_rectangle(cr, b.x + inset, b.y + b.h - ph - inset / 2, b.w - 2 * inset, ph);
+        cairo_fill(cr);
+        set_color(cr, dn ? cfg.download : cfg.upload);
+        cairo_rectangle(cr, b.x + inset, b.y + b.h - ph - inset / 2, (b.w - 2 * inset) * speed.progress, ph);
+        cairo_fill(cr);
+        break;
+    }
+    case SpeedTest::DONE: {
+        double dx = x;
+        if (speed.down >= 0) {
+            TextSlot &t = text(fdesc, "↓ " + fmt_rate(speed.down, cfg.bits));
+            show_text(cr, t, dx, y, cfg.download);
+            dx += t.w + std::round(14 * scale);
+        }
+        if (speed.up >= 0) {
+            TextSlot &t = text(fdesc, "↑ " + fmt_rate(speed.up, cfg.bits));
+            show_text(cr, t, dx, y, cfg.upload);
+            dx += t.w + std::round(14 * scale);
+        }
+        double loaded = std::max(speed.loaded_down_ms, speed.loaded_up_ms);
+        std::string rest;
+        if (loaded >= 0) {
+            if (speed.idle_ms >= 0) snprintf(buf, sizeof buf, "ping %s → %s loaded", fmt_ms(speed.idle_ms).c_str(), fmt_ms(loaded).c_str());
+            else snprintf(buf, sizeof buf, "ping %s loaded", fmt_ms(loaded).c_str());
+            rest = buf;
+        }
+        if (speed.stopped) rest += rest.empty() ? "stopped" : " (stopped)";
+        if (!rest.empty() && x + tw - dx > 20 * scale) {
+            int lvl = bloat_level();
+            show_text(cr, text(small_font, rest, (int)(x + tw - dx)), dx, y + std::round((line_h - small_h) * 0.6),
+                      lvl >= 1 ? level_color(lvl) : cfg.dim);
+        }
+        break;
+    }
+    case SpeedTest::FAILED: show_text(cr, text(fdesc, speed.error, (int)tw), x, y, cfg.error); break;
+    }
+    for (bool reset : {false, true}) {
+        if (reset && !speed_has_result()) continue;
+        Box c = speed_btn(reset);
+        int hit = reset ? HIT_SPEED_RESET : HIT_SPEED_GO;
+        bool hov = hover_btn == hit || press_btn == hit;
+        rounded(cr, c.x, c.y, c.w, c.h, std::min(cfg.radius * scale, c.h / 2) * 0.7 + 2 * scale);
+        bool stop = !reset && speed.running();
+        if (stop) set_color(cr, cfg.error, hov ? 0.45 : 0.28);
+        else if (!reset) set_color(cr, cfg.download, hov ? 0.45 : 0.28);
+        else set_color(cr, cfg.border, hov ? 0.9 : 0.55);
+        cairo_fill(cr);
+        const char *label = reset ? "Reset" : stop ? "Stop" : speed_has_result() ? "Again" : "Start";
+        TextSlot &t = text(small_font, label);
+        show_text(cr, t, c.x + (c.w - t.w) / 2, c.y + (c.h - t.h) / 2, stop ? cfg.error : cfg.fg);
+    }
 }
 
 static const std::vector<ProcRow> &rows() { return mon.snap().procs; }
@@ -694,6 +881,7 @@ static void redraw() {
     draw_frame(cr);
     draw_head(cr);
     draw_health(cr);
+    draw_speed(cr);
     draw_list(cr);
 
     // overlay buttons: just the icon on the window background; hover changes its color
@@ -920,7 +1108,8 @@ static void menu_close();
 
 static void toggle_pin() {
     pinned = !pinned;
-    save_pinned(pinned);
+    state.pinned = pinned ? 1 : 0;
+    save_state(state);
     need_redraw = true;
 }
 
@@ -941,6 +1130,7 @@ static void hide() {
     close_confirm();
     sel_key.clear();
     list_first = 0;
+    speed.stop();  // a test in progress ends with the window (its partial result stays)
     mon.stop();  // no sampling while hidden
     free_slots();
 }
@@ -1003,7 +1193,8 @@ static void ask_kill() {
 
 enum Action {
     ACT_HIDE, ACT_COPY_IP, ACT_COPY_IP6, ACT_COPY_GW, ACT_COPY_REPORT, ACT_KILL, ACT_UNITS, ACT_RELOAD, ACT_CENTER,
-    ACT_PIN, ACT_QUIT, ACT_COUNT
+    ACT_PIN, ACT_SPEED, ACT_SPEED_RESET, ACT_QUIT, ACT_COUNT,
+    ACT_SPEED_SERVER  // from the server menu only (arg: server index, -1 = auto)
 };
 
 static const struct {
@@ -1019,6 +1210,8 @@ static const struct {
     {"reload", "ctrl+shift+r"},
     {"center", "ctrl+shift+0"},
     {"pin", "ctrl+p"},
+    {"speed_test", "ctrl+t"},
+    {"speed_test_reset", ""},
     {"quit", ""},
 };
 
@@ -1126,7 +1319,7 @@ static void build_bindings() {
 
 static void reload_config();
 
-static void run_action(int a) {
+static void run_action(int a, int arg = 0) {
     const Snapshot &s = mon.snap();
     switch (a) {
     case ACT_HIDE:
@@ -1136,7 +1329,31 @@ static void run_action(int a) {
     case ACT_COPY_IP: copy(s.ip4.empty() ? s.ip6 : s.ip4, s.ip4.empty() ? s.ip6 : s.ip4); break;
     case ACT_COPY_IP6: copy(s.ip6, s.ip6); break;
     case ACT_COPY_GW: copy("gateway " + s.gw, s.gw); break;
-    case ACT_COPY_REPORT: copy("report", mon.report()); break;
+    case ACT_COPY_REPORT: {
+        std::string r = mon.report();
+        if (speed_has_result()) r += speed_report(speed);
+        copy("report", r);
+        break;
+    }
+    case ACT_SPEED:
+        if (speed.running()) speed.stop();
+        else if (cfg.speed_test && visible) {
+            double t = now_ms();
+            const Snapshot &sn = mon.snap();
+            speed.start(cfg, servers, speed_choice, sn.connected ? sn.ifname : "", sn.internet.avg, t);
+            if (speed.running()) mon.set_fast_ping(true, t);
+        }
+        break;
+    case ACT_SPEED_RESET:
+        if (!speed.running()) speed.reset();
+        break;
+    case ACT_SPEED_SERVER:
+        if (speed.running() || arg < -1 || arg >= (int)servers.size()) break;
+        speed_choice = arg;
+        state.speed_server = arg < 0 ? "auto" : servers[(size_t)arg].name;
+        save_state(state);
+        if (speed_has_result()) speed.reset();  // the result belonged to another server
+        break;
     case ACT_KILL: ask_kill(); break;
     case ACT_UNITS:
         cfg.bits = !cfg.bits;
@@ -1153,12 +1370,14 @@ static void run_action(int a) {
 // ---------------------------------------------------------------- context menu
 // A small popup (override-redirect window) opened by right-clicking the window.
 
+// The right-click menu's items. The server picker (click the speed test's server name) uses the
+// same popup with a list made when it opens.
 static const struct {
     const char *label;
     int action;
     bool sep_after;
     bool danger;
-} MENU[] = {
+} MAIN_MENU[] = {
     {"Close", ACT_HIDE, false, false},
     {"Pinned", ACT_PIN, false, false},
     {"Center", ACT_CENTER, true, false},
@@ -1167,18 +1386,26 @@ static const struct {
     {"Copy gateway", ACT_COPY_GW, false, false},
     {"Copy report", ACT_COPY_REPORT, true, false},
     {"End process…", ACT_KILL, true, true},
+    {"Start speed test", ACT_SPEED, false, false},
+    {"Clear speed test", ACT_SPEED_RESET, true, false},
     {"Rates in bits/s", ACT_UNITS, true, false},
     {"Reload config", ACT_RELOAD, true, false},
     {"Quit qnet", ACT_QUIT, false, true},
 };
-static const int MENU_N = sizeof MENU / sizeof MENU[0];
+
+struct MenuItem {
+    std::string label;
+    int action, arg;
+    bool sep_after, danger;
+};
+static std::vector<MenuItem> menu_items;  // what the open menu shows
 
 static Window menu_win = 0;
 static cairo_surface_t *menu_surf;
 static bool menu_open = false, menu_moved = false;
 static int menu_x, menu_y, menu_w, menu_h, menu_hover = -1, menu_press = -1, menu_ox, menu_oy;
 static double m_item_h, m_sep_h, m_padx, m_pady;
-static PangoLayout *menu_lays[MENU_N], *menu_hints[MENU_N];  // made when the menu opens
+static std::vector<PangoLayout *> menu_lays, menu_hints;  // made when the menu opens
 
 static std::string shortcut_hint(int action) {
     for (auto &b : bindings) {
@@ -1201,10 +1428,13 @@ static std::string shortcut_hint(int action) {
 
 static bool menu_disabled(int i) {
     const Snapshot &s = mon.snap();
-    switch (MENU[i].action) {
+    switch (menu_items[i].action) {
     case ACT_COPY_IP: return s.ip4.empty() && s.ip6.empty();
     case ACT_COPY_IP6: return s.ip6.empty();
     case ACT_COPY_GW: return s.gw.empty();
+    case ACT_SPEED: return !cfg.speed_test;
+    case ACT_SPEED_RESET: return !cfg.speed_test || !speed_has_result();
+    case ACT_SPEED_SERVER: return speed.running();
     case ACT_KILL: {
         int si = sel_index();
         return si < 0 || !rows()[(size_t)si].own || rows()[(size_t)si].pids.empty();
@@ -1213,9 +1443,18 @@ static bool menu_disabled(int i) {
     return false;
 }
 
+// Pick-one lists (the speed test servers): a check mark in a column left of the names.
+static bool menu_radio(int i, bool &on) {
+    if (menu_items[i].action != ACT_SPEED_SERVER) return false;
+    on = menu_items[i].arg == speed_choice;
+    return true;
+}
+static double menu_radio_w() { return std::round(small_h * 0.8) + std::round(8 * scale); }
+static bool menu_has_radio() { return !menu_items.empty() && menu_items[0].action == ACT_SPEED_SERVER; }
+
 static bool menu_checkbox(int i, bool &on) {
-    if (MENU[i].action == ACT_PIN) on = pinned;
-    else if (MENU[i].action == ACT_UNITS) on = cfg.bits;
+    if (menu_items[i].action == ACT_PIN) on = pinned;
+    else if (menu_items[i].action == ACT_UNITS) on = cfg.bits;
     else return false;
     return true;
 }
@@ -1224,13 +1463,13 @@ static double menu_check_w() { return std::round(small_h * 0.8) + std::round(8 *
 
 static double menu_item_y(int i) {
     double y = m_pady;
-    for (int k = 0; k < i; k++) y += m_item_h + (MENU[k].sep_after ? m_sep_h : 0);
+    for (int k = 0; k < i; k++) y += m_item_h + (menu_items[k].sep_after ? m_sep_h : 0);
     return y;
 }
 
 static int menu_item_at(int x, int y) {
     if (x < 0 || x >= menu_w) return -1;
-    for (int i = 0; i < MENU_N; i++) {
+    for (int i = 0; i < (int)menu_items.size(); i++) {
         double iy = menu_item_y(i);
         if (y >= iy && y < iy + m_item_h) return i;
     }
@@ -1275,22 +1514,35 @@ static void menu_redraw() {
     cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
     double inset = std::round(4 * scale);
-    for (int i = 0; i < MENU_N; i++) {
+    for (int i = 0; i < (int)menu_items.size(); i++) {
         double y = menu_item_y(i);
         bool dis = menu_disabled(i), hov = i == menu_hover && !dis;
         if (hov) {
             rounded(cr, inset, y, menu_w - 2 * inset, m_item_h, std::min(r, m_item_h / 2) * 0.7);
-            if (MENU[i].danger) set_color(cr, cfg.error, 0.22);
+            if (menu_items[i].danger) set_color(cr, cfg.error, 0.22);
             else set_color(cr, cfg.sel);
             cairo_fill(cr);
         }
         double ty = y + std::round((m_item_h - small_h) / 2);
         if (dis) set_color(cr, cfg.dim, 0.7);
-        else set_color(cr, MENU[i].danger && hov ? cfg.error : cfg.fg);
-        cairo_move_to(cr, m_padx, ty);
+        else set_color(cr, menu_items[i].danger && hov ? cfg.error : cfg.fg);
+        double lx = m_padx + (menu_has_radio() ? menu_radio_w() : 0);
+        cairo_move_to(cr, lx, ty);
         pango_cairo_show_layout(cr, menu_lays[i]);
         double hx = menu_w - m_padx;
         bool on = false;
+        if (menu_radio(i, on) && on) {  // the check mark of the chosen item
+            double s = std::round(small_h * 0.8), bx = m_padx, by = std::round(y + (m_item_h - s) / 2);
+            set_color(cr, cfg.accent);
+            cairo_set_line_width(cr, std::max(1.2, 1.6 * scale));
+            cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+            cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+            cairo_move_to(cr, bx + s * 0.15, by + s * 0.52);
+            cairo_line_to(cr, bx + s * 0.40, by + s * 0.78);
+            cairo_line_to(cr, bx + s * 0.88, by + s * 0.22);
+            cairo_stroke(cr);
+            cairo_set_line_width(cr, 1);
+        }
         if (menu_checkbox(i, on)) {  // a check box right after the label
             int lw = 0, lh = 0;
             pango_layout_get_pixel_size(menu_lays[i], &lw, &lh);
@@ -1322,7 +1574,7 @@ static void menu_redraw() {
             cairo_move_to(cr, hx - hw, ty);
             pango_cairo_show_layout(cr, menu_hints[i]);
         }
-        if (MENU[i].sep_after && i < MENU_N - 1) {
+        if (menu_items[i].sep_after && i < (int)menu_items.size() - 1) {
             double sy = std::round(y + m_item_h + m_sep_h / 2) + 0.5;
             set_color(cr, cfg.border);
             cairo_move_to(cr, inset * 2, sy);
@@ -1376,11 +1628,12 @@ static void shrink_after_menu() {
 }
 
 static void free_menu_layouts() {
-    for (int i = 0; i < MENU_N; i++) {
-        if (menu_lays[i]) g_object_unref(menu_lays[i]);
-        if (menu_hints[i]) g_object_unref(menu_hints[i]);
-        menu_lays[i] = menu_hints[i] = nullptr;
-    }
+    for (PangoLayout *l : menu_lays)
+        if (l) g_object_unref(l);
+    for (PangoLayout *l : menu_hints)
+        if (l) g_object_unref(l);
+    menu_lays.clear();
+    menu_hints.clear();
 }
 
 static void menu_close() {
@@ -1393,7 +1646,8 @@ static void menu_close() {
     shrink_after_menu();
 }
 
-static void menu_open_at(int rx, int ry) {
+// servers: the speed test's server picker instead of the right-click menu.
+static void menu_open_at(int rx, int ry, bool servers_menu = false) {
     if (!menu_win) {
         XSetWindowAttributes wa{};
         wa.override_redirect = True;
@@ -1412,15 +1666,24 @@ static void menu_open_at(int rx, int ry) {
     XSetWindowBackground(dpy, menu_win, bg_pixel(cfg.field));
 
     free_menu_layouts();
+    menu_items.clear();
+    if (servers_menu) {
+        menu_items.push_back({"Auto (nearest server)", ACT_SPEED_SERVER, -1, true, false});
+        for (size_t i = 0; i < servers.size(); i++) menu_items.push_back({servers[i].name, ACT_SPEED_SERVER, (int)i, false, false});
+    } else
+        for (const auto &m : MAIN_MENU) menu_items.push_back({m.label, m.action, 0, m.sep_after, m.danger});
+    menu_lays.assign(menu_items.size(), nullptr);
+    menu_hints.assign(menu_items.size(), nullptr);
     m_padx = std::round(12 * scale);
     m_pady = std::round(4 * scale);
     m_item_h = std::round(small_h + 2 * 5 * scale);
     m_sep_h = std::round(7 * scale);
     double maxw = 0;
     int si = sel_index();
-    for (int i = 0; i < MENU_N; i++) {
-        std::string label = MENU[i].label;
-        if (MENU[i].action == ACT_KILL && si >= 0 && rows()[(size_t)si].own && !rows()[(size_t)si].pids.empty())
+    for (int i = 0; i < (int)menu_items.size(); i++) {
+        std::string label = menu_items[i].label;
+        if (menu_items[i].action == ACT_SPEED && speed.running()) label = "Stop speed test";
+        if (menu_items[i].action == ACT_KILL && si >= 0 && rows()[(size_t)si].own && !rows()[(size_t)si].pids.empty())
             label = "End " + rows()[(size_t)si].name + "…";
         menu_lays[i] = pango_layout_new(pctx);
         pango_layout_set_font_description(menu_lays[i], small_font);
@@ -1429,17 +1692,17 @@ static void menu_open_at(int rx, int ry) {
         pango_layout_set_ellipsize(menu_lays[i], PANGO_ELLIPSIZE_END);
         menu_hints[i] = pango_layout_new(pctx);
         pango_layout_set_font_description(menu_hints[i], small_font);
-        std::string hint = shortcut_hint(MENU[i].action);
+        std::string hint = shortcut_hint(menu_items[i].action);
         pango_layout_set_text(menu_hints[i], hint.data(), (int)hint.size());
         int aw = 0, ah = 0, bw = 0, bh = 0;
         pango_layout_get_pixel_size(menu_lays[i], &aw, &ah);
         pango_layout_get_pixel_size(menu_hints[i], &bw, &bh);
         bool on;
-        double cb = menu_checkbox(i, on) ? menu_check_w() : 0;
+        double cb = menu_checkbox(i, on) ? menu_check_w() : menu_radio(i, on) ? menu_radio_w() : 0;
         maxw = std::max(maxw, aw + (bw ? std::round(28 * scale) + bw : 0) + cb);
     }
     menu_w = (int)std::max(std::round(150 * scale), maxw + 2 * m_padx);
-    menu_h = (int)std::round(menu_item_y(MENU_N) + m_pady);
+    menu_h = (int)std::round(menu_item_y((int)menu_items.size()) + m_pady);
 
     int mx = 0, my = 0, mw = DisplayWidth(dpy, scr), mh = DisplayHeight(dpy, scr);
     monitor_under_pointer(mx, my, mw, mh);
@@ -1465,10 +1728,10 @@ static void menu_open_at(int rx, int ry) {
 }
 
 static void menu_activate(int i) {
-    bool ok = i >= 0 && i < MENU_N && !menu_disabled(i);
+    bool ok = i >= 0 && i < (int)menu_items.size() && !menu_disabled(i);
     menu_close();
     if (!ok) return;
-    run_action(MENU[i].action);
+    run_action(menu_items[i].action, menu_items[i].arg);
     need_redraw = true;
 }
 
@@ -1495,8 +1758,8 @@ static void menu_pointer(XEvent &ev) {
 
 static void menu_key(KeySym ks) {
     auto step = [&](int d) {
-        for (int k = 0; k < MENU_N; k++) {  // skip disabled items
-            menu_hover = menu_hover < 0 ? (d > 0 ? 0 : MENU_N - 1) : (menu_hover + d + MENU_N) % MENU_N;
+        for (int k = 0; k < (int)menu_items.size(); k++) {  // skip disabled items
+            menu_hover = menu_hover < 0 ? (d > 0 ? 0 : (int)menu_items.size() - 1) : (menu_hover + d + (int)menu_items.size()) % (int)menu_items.size();
             if (!menu_disabled(menu_hover)) break;
         }
         menu_redraw();
@@ -1584,6 +1847,11 @@ static int hit(int x, int y) {
         if (confirm_btn(true).contains(x, y)) return HIT_CONFIRM_YES;
         if (confirm_btn(false).contains(x, y)) return HIT_CONFIRM_NO;
     }
+    if (cfg.speed_test) {
+        if (speed_btn(false).contains(x, y)) return HIT_SPEED_GO;
+        if (speed_has_result() && speed_btn(true).contains(x, y)) return HIT_SPEED_RESET;
+        if (!speed.running() && speed_label_box().contains(x, y)) return HIT_SPEED_SERVER;
+    }
     return HIT_NONE;
 }
 
@@ -1665,6 +1933,9 @@ static void on_button_release(XButtonEvent &e) {
         else if (b == HIT_PIN) toggle_pin();
         else if (b == HIT_CONFIRM_YES) do_kill();
         else if (b == HIT_CONFIRM_NO) close_confirm();
+        else if (b == HIT_SPEED_GO) run_action(ACT_SPEED);
+        else if (b == HIT_SPEED_RESET) run_action(ACT_SPEED_RESET);
+        else if (b == HIT_SPEED_SERVER) menu_open_at(e.x_root, e.y_root, true);
     }
 }
 
@@ -1891,6 +2162,8 @@ static void reload_config() {
     Config old = cfg;
     cfg = load_config();
     if (cfg.bits == old.bits) cfg.bits = bits;  // keep a units toggle unless the config changed it
+    servers = speed_servers(cfg);
+    resolve_speed_choice();
     build_bindings();
     setup_fonts();
     XSetWindowBackground(dpy, win, bg_pixel(cfg.bg));
@@ -1957,23 +2230,42 @@ static void handle_command(const char *c) {
 
 // qnetd --report [seconds]: sample without a window and print the report (handy over ssh, and
 // for checking what qnet sees).
-static int run_report(double seconds) {
+// With speed_test: measure for 2 s, then run the speed test and add its result.
+static int run_report(double seconds, bool speed_test) {
     Monitor m;
-    double t0 = now_ms(), end = t0 + seconds * 1000;
+    SpeedTest st;
+    double t0 = now_ms(), end = t0 + (speed_test ? 2000 : seconds * 1000);
+    bool testing = false;
     m.start(cfg, t0);
+    std::vector<double> rtts;
     while (!quit_flag) {
         double t = now_ms();
-        if (t >= end) break;
+        if (t >= end && speed_test && !testing) {
+            const Snapshot &sn = m.snap();
+            st.start(cfg, servers, speed_choice, sn.connected ? sn.ifname : "", sn.internet.avg, t);
+            m.set_fast_ping(true, t);
+            testing = true;
+            fprintf(stderr, "Speed test (%s), %d s each way...\n", choice_name().c_str(), cfg.speed_test_seconds);
+        }
+        if (t >= end && !st.running()) break;
         m.tick(t);
+        if (st.running()) {
+            m.take_inet_rtts(rtts);
+            st.tick(t, rtts);
+        }
         std::vector<pollfd> fds;
         m.add_fds(fds);
-        double due = std::min(m.next_due(), end);
+        double due = std::min(m.next_due(), st.running() ? st.next_due() : end);
         int timeout = std::max(0, (int)(due - now_ms()) + 1);
         int n = poll(fds.data(), fds.size(), timeout);
         if (n > 0) m.handle(fds, 0, now_ms());
     }
+    if (quit_flag) st.stop();
     std::string r = m.report();
     m.stop();
+    if (speed_test) {
+        r += speed_report(st);
+    }
     fwrite(r.data(), 1, r.size(), stdout);
     return 0;
 }
@@ -1981,17 +2273,20 @@ static int run_report(double seconds) {
 int main(int argc, char **argv) {
     bool start_show = false;
     double report_s = -1;
+    bool speed_cli = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         if (a == "--show") start_show = true;
+        else if (a == "--speed-test") speed_cli = true;
         else if (a == "--report") {
             report_s = 3;
             if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
                 report_s = std::clamp(atof(argv[++i]), 1.0, 600.0);
         } else if (a == "-h" || a == "--help") {
-            puts("usage: qnetd [--show | --report [seconds]]\n"
+            puts("usage: qnetd [--show | --report [seconds] | --speed-test]\n"
                  "The qnet background process. Use the `qnet` command to show/hide it.\n"
-                 "  --report  sample for a few seconds (default 3) without a window and print a report");
+                 "  --report      sample for a few seconds (default 3) without a window and print a report\n"
+                 "  --speed-test  the report, plus a speed test (download, then upload)");
             return 0;
         }
     }
@@ -2004,7 +2299,10 @@ int main(int argc, char **argv) {
     sigaction(SIGINT, &sa, nullptr);
     sigaction(SIGHUP, &sa, nullptr);
     cfg = load_config();
-    if (report_s > 0) return run_report(report_s);
+    state = load_state();
+    servers = speed_servers(cfg);
+    resolve_speed_choice();
+    if (report_s > 0 || speed_cli) return run_report(report_s, speed_cli);
 
     // One daemon per user. If one is already running, hand the command over.
     int sock = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
@@ -2022,7 +2320,7 @@ int main(int argc, char **argv) {
     }
 
     build_bindings();
-    int sp = load_pinned();
+    int sp = state.pinned;
     pinned = sp >= 0 ? sp == 1 : cfg.pinned;
     setup_x();
     watch_theme();
@@ -2110,6 +2408,13 @@ int main(int argc, char **argv) {
         if (visible) {
             double t1 = debug() ? now_ms() : 0;
             mon.tick(t);
+            if (speed.running()) {
+                static std::vector<double> rtts;  // reused
+                mon.take_inet_rtts(rtts);
+                speed.tick(t, rtts);
+            }
+            if (!speed.running()) mon.set_fast_ping(false, t);  // finished, stopped or failed
+            if (speed.take_changed()) need_redraw = true;
             prof_tick += now_ms() - t1;
             prof_wakes++;
             if (debug() && t - prof_t0 > 10000) {
@@ -2144,6 +2449,7 @@ int main(int argc, char **argv) {
             timeout = timeout < 0 ? ms : std::min(timeout, ms);
         };
         if (visible && mon.running()) until(mon.next_due());
+        if (speed.running()) until(speed.next_due());
         if (flash_until > 0) until(flash_until);
         if (theme_reload_at > 0) until(theme_reload_at);
 

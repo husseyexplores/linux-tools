@@ -21,6 +21,14 @@ struct Config {
     bool pin_button = true;
     bool context_menu = true;
     bool confirm_kill = true;  // ask before ending a process
+    // Speed test (runs only when started)
+    bool speed_test = true;    // show the speed test box
+    int speed_test_seconds = 8;  // per direction
+    int speed_test_streams = 4;  // parallel transfers
+    std::string speed_test_server = "auto";  // auto (nearest), or (part of) a server's name
+    // Your own server (added to the list as "Custom"): a big download, a POST target, and
+    // optionally a small URL for the auto probe (default: the upload URL).
+    std::string speed_test_down_url, speed_test_up_url, speed_test_ping_url;
     bool omarchy_theme = false;
     // Layout, in px at 96 dpi (scaled with Xft.dpi)
     double radius = 0;
@@ -41,8 +49,12 @@ struct Config {
 std::string config_path();
 std::string omarchy_current_dir();  // holds the current Omarchy theme ("theme/colors.toml")
 Config load_config();
-// Pin state, kept in ~/.local/state/qnet/state. -1 = never saved.
-int load_pinned();
-void save_pinned(bool pinned);
+// What qnet remembers between runs: ~/.local/state/qnet/state.
+struct State {
+    int pinned = -1;           // -1 = never saved
+    std::string speed_server;  // picked in the server menu; empty = never picked
+};
+State load_state();
+void save_state(const State &s);
 // Read at most `limit` bytes of a file. False if it can't be opened.
 bool read_file(const std::string &path, std::string &out, size_t limit);
