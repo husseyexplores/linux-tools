@@ -1,0 +1,13 @@
+[package]
+name = "qshare-core"
+version = "0.1.0"
+edition = "2021"
+description = "qshare's logic: smb.conf and fstab editing, the doctor, discovery, mounts, and root steps as data"
+license = "MIT"
+
+[dependencies]
+jiff = "1"
+nix = { version = "0.29", features = ["user", "fs", "hostname"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }

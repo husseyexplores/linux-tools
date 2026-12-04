@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=File Sharing (qshare)
+GenericName=File Sharing
+Comment=Share folders with Samba, and mount other machines' shares
+Exec=qshare-gtk
+Icon=folder-remote
+Terminal=false
+Categories=Settings;GTK;
+Keywords=samba;smb;cifs;share;sharing;network;mount;nas;windows;fstab;
+StartupNotify=true
+StartupWMClass=org.qshare.Qshare

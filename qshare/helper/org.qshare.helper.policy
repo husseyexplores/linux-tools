@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- qshare's root helper. It accepts only a fixed list of checked operations:
+     installing smb.conf or fstab (backed up, validated, rolled back on errors),
+     Samba users and passwords, mounting SMB shares, and Samba's firewall/SELinux fixes. -->
+<policyconfig>
+  <vendor>qshare</vendor>
+  <action id="org.qshare.helper">
+    <description>Change file sharing (Samba) and network drive mounts</description>
+    <message>Authentication is required to change file sharing settings</message>
+    <icon_name>folder-remote</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/qshare/qshare-helper</annotate>
+  </action>
+</policyconfig>

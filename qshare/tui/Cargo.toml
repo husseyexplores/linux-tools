@@ -1,0 +1,14 @@
+[package]
+name = "qshare"
+version = "0.1.0"
+edition = "2021"
+description = "Fast terminal Samba manager: share folders, users, live clients, a doctor, and mounting other machines' shares"
+license = "MIT"
+
+[dependencies]
+qshare-core = { path = "../core" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.28"
+nix = { version = "0.29", features = ["user", "fs", "hostname"] }
+ratatui = "0.29"

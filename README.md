@@ -11,6 +11,7 @@ A monorepo of small Linux tools. Each tool lives in its own folder.
 - [qsvc](qsvc/) – terminal systemd manager: user and system units, live journal, one-key start/stop/restart/enable/disable
 - [qlog](qlog/) – terminal journal viewer: live and colored, one key for a unit, errors only, a boot, a time range or a search
 - [qopenwith](qopenwith/) – terminal manager for default apps: which app opens each file type and link, why, and one key to change it
+- [qshare](qshare/) – Samba manager, in the terminal or a window: share folders, users, who's connected, a doctor that explains what's broken, and mounting other machines' shares now or at boot
 
 ## License
 
