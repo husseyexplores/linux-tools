@@ -268,7 +268,9 @@ struct Selector {
             return;
         }
         XCopyArea(dpy, dim, buf, gc, dirty.x, dirty.y, dirty.w, dirty.h, dirty.x, dirty.y);
-        Rect bright = rect_intersect(sel, dirty);
+        // Only a dragged area is shown undimmed. A hovered window keeps the dim and gets just the
+        // dashed outline: it is often maximized or the whole monitor, which would undim everything.
+        Rect bright = dragging ? rect_intersect(sel, dirty) : Rect{};
         if (!bright.empty()) XCopyArea(dpy, shot, buf, gc, bright.x, bright.y, bright.w, bright.h, bright.x, bright.y);
         cairo_surface_mark_dirty(buf_surf);
         if (!sel.empty()) {
