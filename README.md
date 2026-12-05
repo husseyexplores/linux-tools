@@ -2,7 +2,7 @@
 
 A monorepo of small Linux tools. Each tool lives in its own folder.
 
-- [dsk](dsk/) – terminal disk-usage explorer and cache cleaner
+- [qdsk](qdsk/) – terminal disk-usage explorer and cache cleaner
 - [qcalc](qcalc/) – hotkey popup calculator for X11
 - [qocr](qocr/) – hotkey screen OCR: select an area, its text lands on the clipboard
 - [qnote](qnote/) – hotkey popup scratchpad: notes saved as you type, one key to copy a line back out
