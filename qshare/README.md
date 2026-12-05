@@ -3,7 +3,8 @@
 Fast Samba manager for Linux (Debian/Ubuntu, Arch/Omarchy, Fedora), in the terminal (`qshare`) or in a window (`qshare-gtk`). Share this machine's folders, manage Samba users, see who is connected, and let a **doctor** walk the whole chain (installed, config, service, firewall, folder permissions, SELinux, passwords) and say in plain words what's wrong, with a one-key fix where it's safe. On the other side it finds SMB servers on the network, lists their shares, and mounts them now or at boot. It replaces hand-editing `smb.conf` and `fstab`, and `smbpasswd`, `pdbedit`, `smbstatus`, `smbclient -L` and `mount.cifs`.
 
 ```sh
-./install.sh                       # builds + installs qshare and qshare-gtk to ~/.local/bin (helper: sudo, once)
+./install.sh                       # asks: terminal app, window, or both; installs to ~/.local/bin (window's helper: sudo, once)
+./install.sh --tui                 # or --gui / --both / -y: no questions (QSHARE_INSTALL=tui|gui|both for pipelines)
 qshare                             # the terminal app: shares view
 qshare-gtk                         # the window (menu: File Sharing)
 qshare doctor                      # start in a view: shares users status doctor network mounts
@@ -98,7 +99,7 @@ How the window gets root:
 - **Services** go through polkit, like the terminal: your desktop's polkit agent asks for the password. Without an agent (possible on bare Hyprland) the doctor says how to start one (`hyprpolkitagent`), and the terminal app keeps working.
 - **Everything else** goes to `qshare-helper` through `pkexec`, one request per change, so one password (polkit remembers it for a few minutes). The helper is the only part that runs as root. It accepts only a fixed list of operations (core's `plan::Op`) and checks every value first: it installs only `/etc/samba/smb.conf` and `/etc/fstab` (backed up, validated with testparm / `findmnt --verify`, put back on new errors, then reloaded), mounts only `//host/share` with known options, your own uid/gid and a mode-600 credentials file of yours, touches only Samba's and automount units, installs only Samba's packages, and never runs a shell. Anything else is refused before any change. `qshare-helper --check < request.json` shows what it would accept.
 - **Samba passwords** are typed in the window and handed to `smbpasswd -s` on stdin by the helper; never logged or stored.
-- `install.sh` installs the helper to `/usr/local/libexec/qshare/` and its polkit rule `org.qshare.helper` to `/usr/share/polkit-1/actions/`, with sudo, once (`QSHARE_NO_HELPER=1 ./install.sh` skips that step). The window warns when the helper is missing. Run qshare-gtk as yourself, not with sudo.
+- `install.sh` (with the window chosen) installs the helper to `/usr/local/libexec/qshare/` and its polkit rule `org.qshare.helper` to `/usr/share/polkit-1/actions/`, with sudo, only when they're missing or changed (`QSHARE_NO_HELPER=1` skips that step). Running it again is safe: it installs what's missing, updates what changed, says "Up to date" for the rest, and keeps a part you didn't pick this time (and says how to remove it). Without GTK 4.10+ development files it says what to install; asked interactively, it offers the terminal app alone. The window warns when the helper is missing. Run qshare-gtk as yourself, not with sudo.
 
 Uninstall:
 ```sh

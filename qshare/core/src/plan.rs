@@ -370,7 +370,7 @@ pub fn diff(old: &str, new: &str) -> Vec<String> {
     for (k, (c, l, j)) in ops.iter().enumerate() {
         if keep[k] {
             if gap || (out.is_empty() && k > 0) {
-                out.push(format!("@@ line {}", j + 1));
+                out.push(format!("… around line {}", j + 1));
             }
             gap = false;
             out.push(format!("{c} {l}"));
@@ -387,7 +387,7 @@ mod tests {
     #[test]
     fn diffs() {
         let d = diff("a\nb\nc\nd\ne\nf\ng\nh\ni\n", "a\nb\nC\nd\ne\nf\ng\nh\ni\nj\n");
-        assert_eq!(d, vec!["  a", "  b", "- c", "+ C", "  d", "  e", "@@ line 8", "  h", "  i", "+ j"]);
+        assert_eq!(d, vec!["  a", "  b", "- c", "+ C", "  d", "  e", "… around line 8", "  h", "  i", "+ j"]);
     }
     #[test]
     fn script_quotes() {

@@ -35,7 +35,15 @@ fn main() -> glib::ExitCode {
     }
     let abs = |p: PathBuf| std::path::absolute(&p).unwrap_or(p);
     let (conf, fstab) = (abs(conf), abs(fstab));
-    let app = gtk::Application::builder().application_id(APP_ID).flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
-    app.connect_activate(move |app| ui::build(app, conf.clone(), fstab.clone()));
+    // One window per user: launching again brings the open one to the front (GTK sends the
+    // second launch's "activate" to the first over D-Bus, then the second one exits).
+    let app = gtk::Application::builder().application_id(APP_ID).build();
+    app.connect_activate(move |app| match app.active_window().or_else(|| app.windows().into_iter().next()) {
+        Some(w) => {
+            w.set_visible(true);
+            w.present();
+        }
+        None => ui::build(app, conf.clone(), fstab.clone()),
+    });
     app.run_with_args(&args[..1])
 }

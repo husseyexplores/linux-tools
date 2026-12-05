@@ -455,7 +455,11 @@ fn confirm(u: &U, title: &str, lines: &[String], plan: Option<&Plan>, yes: &str,
             put(&format!("{n}\n"), None);
         }
         if !p.diff.is_empty() {
-            put("Changes:\n", None);
+            let file = p.ops.iter().find_map(|o| match o {
+                Op::InstallFile { path, .. } => Some(path.display().to_string()),
+                _ => None,
+            });
+            put(&format!("What changes in {}  (red lines go, green lines are added, the rest stays):\n", file.as_deref().unwrap_or("the file")), None);
             for l in &p.diff {
                 put(&format!("{l}\n"), if l.starts_with("+ ") { Some("add") } else if l.starts_with("- ") { Some("del") } else { None });
             }
@@ -463,7 +467,7 @@ fn confirm(u: &U, title: &str, lines: &[String], plan: Option<&Plan>, yes: &str,
         }
         let mine: Vec<&Op> = p.ops.iter().filter(|o| !o.root()).collect();
         if !mine.is_empty() {
-            put("As you:\n", None);
+            put("First, as you:\n", None);
             for o in mine {
                 for l in o.shell(&u.d, None) {
                     put(&format!("$ {l}\n"), Some("cmd"));
@@ -472,19 +476,23 @@ fn confirm(u: &U, title: &str, lines: &[String], plan: Option<&Plan>, yes: &str,
         }
         let rootops: Vec<&Op> = p.ops.iter().filter(|o| o.root()).collect();
         if !rootops.is_empty() {
-            put("As root, by qshare-helper (one password):\n", None);
+            put("After you enter your password, qshare's helper does this as root:\n", None);
             for o in rootops {
                 match o {
-                    Op::InstallFile { path, kind, .. } => put(
-                        &format!(
-                            "  back up {0}, install the new one, check it with {1}, put the old one back if it finds new errors, then {2}\n",
-                            path.display(),
-                            if matches!(kind, FileKind::SmbConf { .. }) { "testparm" } else { "findmnt --verify" },
-                            if matches!(kind, FileKind::SmbConf { .. }) { "reload Samba" } else { "reload systemd" }
-                        ),
-                        Some("cmd"),
-                    ),
-                    Op::SetSambaPassword { user, add } => put(&format!("  smbpasswd -s {}{user}   (password from this window, on stdin)\n", if *add { "-a " } else { "" }), Some("cmd")),
+                    Op::InstallFile { path, kind, .. } => {
+                        let smb = matches!(kind, FileKind::SmbConf { .. });
+                        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        let steps = [
+                            format!("1. Saves the current {name} as a backup ({name}.qshare-<date>-<time>, next to it)"),
+                            format!("2. Writes the new {name}"),
+                            format!("3. Checks it with {}; if that finds a new error, the backup is put back and nothing changes", if smb { "testparm" } else { "findmnt --verify" }),
+                            if smb { "4. Reloads Samba, so other devices see the change right away".to_string() } else { "4. Tells systemd about the change".to_string() },
+                        ];
+                        for l in steps {
+                            put(&format!("  {l}\n"), Some("cmd"));
+                        }
+                    }
+                    Op::SetSambaPassword { user, add } => put(&format!("  {} {user}'s Samba password (smbpasswd; the password goes to it directly, never to a file or log)\n", if *add { "Sets" } else { "Changes" }), Some("cmd")),
                     o => {
                         for l in o.shell(&u.d, None) {
                             put(&format!("$ {l}\n"), Some("cmd"));
@@ -493,7 +501,9 @@ fn confirm(u: &U, title: &str, lines: &[String], plan: Option<&Plan>, yes: &str,
                 }
             }
         }
-        let sc = gtk::ScrolledWindow::builder().child(&tv).min_content_height(60).max_content_height(460).propagate_natural_height(true).build();
+        // Tall enough to read without scrolling, up to most of the screen.
+        let rows = buf.line_count() + 4; // room for wrapped lines
+        let sc = gtk::ScrolledWindow::builder().child(&tv).min_content_height((rows * 20).clamp(60, 420)).max_content_height(460).build();
         b.append(&sc);
     }
     let ok = buttons(&b, &w, yes);
