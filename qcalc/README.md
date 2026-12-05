@@ -1,6 +1,26 @@
+<div align="center">
+
 # qcalc
 
-A tiny popup calculator for Linux (X11) built on libqalculate, the engine behind qalculate-gtk. Press a hotkey and a text box appears in the center of the screen with live results. Press Esc and it's gone.
+**A calculator that's one hotkey away.**
+
+Press the hotkey, type, read the answer while you type, press Esc. Units, currencies, dates,<br>number bases and variables, powered by libqalculate (the engine behind qalculate-gtk).
+
+<img src="assets/qcalc.gif" width="600" alt="qcalc: converting 120 USD to EUR, assigning price := 49.99 EUR and reusing it, unit math, hex to binary, then the right-click menu">
+
+<sub>X11 (XFCE, KDE, GNOME, i3…) · Wayland via XWayland (Hyprland/Omarchy) · Debian/Ubuntu, Arch, Fedora</sub>
+
+</div>
+
+- **Instant.** It waits hidden in the background, so the hotkey only shows a window. Nothing loads.
+- **Answers as you type**, one row per calculation, as many rows as you want. Enter copies the result.
+- **Speaks units and money:** `120 USD to EUR`, `250 GB / (40 MB/s) to min`, `0xff to bin`, `today + 100 days`, `price := 49.99 EUR`.
+- **Never loses what you typed:** rows and history are saved after every edit.
+- Colors, size and every shortcut are configurable; it follows the Omarchy theme.
+
+```sh
+cd qcalc && ./install.sh --hotkey '<Super>c'   # --hotkey: XFCE, GNOME (others: step 3)
+```
 
 ## Build and install
 

@@ -1,6 +1,21 @@
+<div align="center">
+
 # qopenwith
 
-Fast terminal manager for default apps on Linux (Debian/Ubuntu, Arch, Fedora; XFCE, GNOME, KDE, Hyprland/Omarchy). It shows which app opens each file type and link (PDF, images, video, `https://`, `mailto:`, folders), every installed app that could, and **why** that app wins: the file and line that decided it. Change the default with one key, or make one app the default for a whole category. It replaces hand-editing `mimeapps.list` and `xdg-mime default`.
+**Which app opens this file, and why?**
+
+The default app for every file type and link (PDF, images, video, `https://`, `mailto:`), every app that could open it,<br>and the exact file and line that decided it. Change it with one key, or for a whole category.
+
+<img src="assets/qopenwith.gif" alt="qopenwith: searching .mkv, picking VLC and making it the default for all 27 video types, the video category now all VLC, then the doctor">
+
+<sub>Terminal app · Debian/Ubuntu, Arch, Fedora · any terminal · XFCE, GNOME, KDE, Hyprland/Omarchy</sub>
+
+</div>
+
+- **Why, not just what:** each default shows the `mimeapps.list` line that set it, and what was skipped and why.
+- **One key to change it,** or `a` for a whole category (VLC for all video). Every change is backed up; `u` undoes.
+- **A doctor** for when "Open with" misbehaves: defaults pointing at apps that are gone, apps whose program is missing, XFCE disagreeing with your browser default. With the fix.
+- It replaces hand-editing `mimeapps.list` and `xdg-mime default`.
 
 ```sh
 ./install.sh                  # builds + installs to ~/.local/bin/qopenwith

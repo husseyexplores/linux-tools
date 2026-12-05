@@ -1,11 +1,25 @@
+<div align="center">
+
 # qdrop
 
-Move files and text between your phone and your computer over the local Wi-Fi. No cloud, no account, no app on the phone: press a hotkey, and qdrop shows a QR code. The phone's camera opens it in the browser.
+**Phone ⇄ computer over your Wi-Fi. No cloud, no app.**
+
+Press the hotkey and scan the QR code with the phone's camera. Files, photos and text<br>go straight across your local network, in both directions.
+
+<img src="assets/qdrop.gif" height="440" alt="qdrop: the From phone QR code, then two files shared to the phone; the phone downloads one, then uploads a photo and sends a line of text"> &nbsp; <img src="assets/qdrop-phone.png" height="440" alt="What the phone sees: a page with Download all (.zip), a photo preview, per-file Download buttons and a shared link with Copy and Open link">
+
+<sub>The window on the computer · the page the phone opens. X11 · Wayland via XWayland (Hyprland/Omarchy) · Debian/Ubuntu, Arch, Fedora</sub>
+
+</div>
 
 - **Computer → phone:** drag files or folders onto the window, or Ctrl+V copied files, a screenshot or text. The QR code opens a page where the phone downloads them (one by one, or all as a zip) or copies the text.
 - **Phone → computer:** the "From phone" QR code opens an upload page. Pick photos or files (several at once) or type text. Files land in `~/Downloads/qdrop/` with a desktop notification, and text goes straight to the clipboard.
 
 A small web server runs only while the window is open, on your Wi-Fi address only, behind random one-time links. Nothing leaves your local network.
+
+```sh
+cd qdrop && ./install.sh --hotkey '<Super><Shift>d'   # --hotkey: XFCE, GNOME (others: step 3)
+```
 
 ## Build and install
 

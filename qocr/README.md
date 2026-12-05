@@ -1,8 +1,25 @@
+<div align="center">
+
 # qocr
 
-Copy text from anywhere on the screen. Press a hotkey, drag over the text (or click a window), check it in a small preview, and press Enter: the text is on your clipboard. Works on error dialogs, videos, screenshots, scanned PDFs and images of code. OCR runs locally with [Tesseract](https://github.com/tesseract-ocr/tesseract), so nothing leaves your machine. QR codes are decoded too.
+**Copy text from anywhere on the screen.**
 
-A small preview window, styled like [qcalc](../qcalc/), shows the text so you can check or fix it. Enter copies and closes, Esc closes without copying. With `preview = false` the text goes straight to the clipboard.
+Press the hotkey, drag over the text, check it, press Enter: it's on your clipboard.<br>Error dialogs, videos, screenshots, scanned PDFs, code. OCR runs locally with [Tesseract](https://github.com/tesseract-ocr/tesseract), so nothing leaves your machine.
+
+<img src="assets/qocr.gif" width="600" alt="qocr: dragging over a screenshot of Python code; the preview shows the code with its indentation, and Enter copies it">
+
+<sub>X11 (XFCE, KDE, GNOME, i3…) · Wayland: Hyprland/Omarchy, sway, river · Debian/Ubuntu, Arch, Fedora</sub>
+
+</div>
+
+- **Keeps code intact:** Code mode rebuilds indentation from where each word sits on screen. Text mode rejoins wrapped paragraphs, Lines keeps every line. The right mode is picked for you.
+- **Check before you copy:** a small preview, styled like [qcalc](../qcalc/), where you can fix a character or switch modes. Or set `preview = false` and the text goes straight to the clipboard.
+- **QR codes and barcodes** are decoded too.
+- Click instead of dragging to grab a whole window.
+
+```sh
+cd qocr && ./install.sh --hotkey '<Super><Shift>t'   # --hotkey: XFCE, GNOME (others: step 3)
+```
 
 ## Build and install
 

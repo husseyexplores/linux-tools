@@ -1,6 +1,21 @@
+<div align="center">
+
 # qlog
 
-Fast terminal viewer for the systemd journal on Linux (Debian/Ubuntu, Arch, Fedora). The journal is where services, the kernel and desktop apps log what they do and what went wrong. qlog shows it live and in color, and narrows it with one key: a unit, errors only, a boot, a time range, a search. It replaces `journalctl` with its flags.
+**The systemd journal, readable.**
+
+Services, the kernel and desktop apps all log to the journal. qlog shows it live and in color,<br>and narrows it with one key: a unit, errors only, a boot, a time range, a search. It replaces `journalctl` and its flags.
+
+<img src="assets/qlog.gif" alt="qlog: the journal following live in color, then errors only, a search for 'timed out' with matches highlighted, and only the matching lines">
+
+<sub>Terminal app · Debian/Ubuntu, Arch, Fedora · any terminal</sub>
+
+</div>
+
+- **Live and colored:** errors red, warnings yellow, each program its own color, a marker at every reboot.
+- **One key per filter:** `u` unit, `e` errors, `b` boot, `t` time range, `/` search, `f` only matches, `c` clear.
+- **Fast on huge journals:** first screen in well under a tenth of a second on a 3.8 GB journal, a few MB of memory.
+- **Freeze to read:** scrolling up stops the stream and counts what came in meanwhile; `G` follows again.
 
 ```sh
 ./install.sh            # builds + installs to ~/.local/bin/qlog

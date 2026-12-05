@@ -1,6 +1,21 @@
+<div align="center">
+
 # qsvc
 
-Fast terminal systemd manager for Linux (Debian/Ubuntu, Arch, Fedora). See user and system units with their state, follow a unit's journal live, and start/stop/restart/enable/disable with one key. It replaces `systemctl` + `journalctl -u`.
+**systemd services, without the typing.**
+
+Every system and user unit with its state, a live journal one Enter away,<br>and start / stop / restart / enable / disable on one key. It replaces `systemctl` + `journalctl -u`.
+
+<img src="assets/qsvc.gif" alt="qsvc: the unit list, a search for 'web', the live journal of webapp.service, then r restarts it and the journal shows it stop and start again">
+
+<sub>Terminal app · Debian/Ubuntu, Arch, Fedora · any terminal</sub>
+
+</div>
+
+- **All units in one list,** system and user, failed ones first in red, with memory, CPU, tasks and restarts of the selected one.
+- **Act and watch:** restart a service from its journal and see it come back up.
+- **No polling:** systemd's own change signals drive the list; idle, qsvc uses no CPU.
+- **Polkit like `systemctl`:** your desktop asks for the password when a system unit needs it.
 
 ```sh
 ./install.sh            # builds + installs to ~/.local/bin/qsvc

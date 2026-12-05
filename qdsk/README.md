@@ -1,6 +1,21 @@
+<div align="center">
+
 # qdsk
 
-Fast, pretty terminal disk-usage explorer and cache cleaner for Linux (Debian/Ubuntu, Arch, Fedora).
+**Where did my disk space go?**
+
+A fast, good-looking disk-usage explorer and cache cleaner for the terminal.<br>It scans your home in a blink and shows what's big, what's stale, and what's safe to delete.
+
+<img src="assets/qdsk.gif" alt="qdsk: a scan of the home folder finishes in 0.09 s; the Overview, Explorer, Types and Dev tabs, then several caches ticked in the Clean tab">
+
+<sub>Terminal app · Debian/Ubuntu, Arch, Fedora · any terminal</sub>
+
+</div>
+
+- **Overview:** filesystems, drives, the biggest folders and the quick wins, the moment the scan ends.
+- **Explorer:** an ncdu-style tree. Mark, move to trash, delete or exclude.
+- **Dev:** every `node_modules`, `target/`, `.next`, venv and `.git` with how long since the project was touched.
+- **Clean:** only safe caches (package managers, journal, rotated logs, npm/pip/cargo…, thumbnails, Trash, Docker build cache). Browser caches and app data are never touched.
 
 ```sh
 ./install.sh            # builds + installs to ~/.local/bin/qdsk

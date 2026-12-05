@@ -1,8 +1,26 @@
+<div align="center">
+
 # qnote
 
-A tiny popup scratchpad for Linux (X11). Press a hotkey and a text box appears in the center of the screen. Type a phone number, a command, anything short. Every keystroke is saved. Press Esc and it's gone.
+**A scratchpad that's one hotkey away.**
 
-Several notes live side by side as tabs. Find (Ctrl+F) searches all of them, and Ctrl+Enter copies the line under the cursor and hides the window, so getting a saved command back into a terminal takes one hotkey, a few arrow keys and Ctrl+Enter.
+Phone numbers, commands, a Wi-Fi password: press the hotkey, type, press Esc. Every keystroke is saved.<br>Ctrl+Enter copies the line you're on and hides, so a saved command is back in your terminal in a second.
+
+<img src="assets/qnote.gif" width="600" alt="qnote: adding a line to a note, opening a new note tab, finding 'ssh' across all notes, then Ctrl+Enter to copy that line">
+
+<sub>X11 (XFCE, KDE, GNOME, i3…) · Wayland via XWayland (Hyprland/Omarchy) · Debian/Ubuntu, Arch, Fedora</sub>
+
+</div>
+
+- **Tabs:** several notes side by side. Ctrl+F searches all of them.
+- **One key back out:** Ctrl+Enter copies the current line (or the selection) and hides the window.
+- **Saved as you type:** atomic writes, synced to disk within a second. Deleted notes are kept in a file, and Ctrl+Shift+T brings them back.
+- **Instant, even with big notes:** it waits hidden in the background, and only the paragraphs on screen are laid out.
+- Colors, size and every shortcut are configurable; it follows the Omarchy theme.
+
+```sh
+cd qnote && ./install.sh --hotkey '<Super>n'   # --hotkey: XFCE, GNOME (others: step 3)
+```
 
 ## Build and install
 

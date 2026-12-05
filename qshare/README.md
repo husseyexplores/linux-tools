@@ -1,6 +1,30 @@
+<div align="center">
+
 # qshare
 
-Fast Samba manager for Linux (Debian/Ubuntu, Arch/Omarchy, Fedora), in the terminal (`qshare`) or in a window (`qshare-gtk`). Share this machine's folders, manage Samba users, see who is connected, and let a **doctor** walk the whole chain (installed, config, service, firewall, folder permissions, SELinux, passwords) and say in plain words what's wrong, with a one-key fix where it's safe. On the other side it finds SMB servers on the network, lists their shares, and mounts them now or at boot. It replaces hand-editing `smb.conf` and `fstab`, and `smbpasswd`, `pdbedit`, `smbstatus`, `smbclient -L` and `mount.cifs`.
+**Samba file sharing, without hand-editing smb.conf.**
+
+Share folders, manage Samba users, see who's connected, and let a doctor say in plain words what's broken, with a one-key fix.<br>Find other machines' shares and mount them now or at boot. In the terminal, in a window, or from scripts.
+
+<img src="assets/qshare.gif" alt="qshare in the terminal: the shares with folder state and who can open them, toggling guests on a share shows the exact smb.conf diff and commands first, then the doctor and the network mounts">
+
+<sub>Terminal: <code>qshare</code></sub>
+
+<img src="assets/qshare-gtk.gif" alt="qshare-gtk window: the Shares tab with share details, then the Doctor tab explaining why guests can't write to a folder">
+
+<sub>Window: <code>qshare-gtk</code> (GTK 4, takes your desktop's theme)</sub>
+
+<sub>Debian/Ubuntu, Arch/Omarchy, Fedora · X11 and Wayland</sub>
+
+</div>
+
+- **Shares:** every share in `smb.conf`, whether its folder is there and reachable, who can open it, and how to reach it (`\\host\share`, `smb://host/share`).
+- **Doctor:** walks the whole chain (installed, config, service, firewall, folder permissions, SELinux, passwords) and explains what's wrong.
+- **Safe edits:** `smb.conf` and `fstab` change line by line, with a diff and the exact commands shown first, checked by `testparm`, backed up.
+- **Network and mounts:** finds SMB servers (Windows, macOS, NAS), lists their shares, mounts them now or at boot.
+- **Scriptable:** `qshare --add ~/Videos --guest`, `--list`, `--doctor`, `--scan`, `--mounts`.
+
+It replaces hand-editing `smb.conf` and `fstab`, and `smbpasswd`, `pdbedit`, `smbstatus`, `smbclient -L` and `mount.cifs`.
 
 ```sh
 ./install.sh                       # asks: terminal app, window, or both; installs to ~/.local/bin (window's helper: sudo, once)

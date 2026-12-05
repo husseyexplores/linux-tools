@@ -1,6 +1,16 @@
+<div align="center">
+
 # qnet
 
-A tiny popup network monitor for Linux (X11). Press a hotkey and one window answers "why is my internet slow, and what is using my network?":
+**Why is my internet slow, and what is using it?**
+
+A hotkey popup that answers in one look: live throughput, Wi-Fi quality, router / internet / DNS checks,<br>a hint that names the likely culprit, bandwidth per process, and a speed test that measures bufferbloat.
+
+<img src="assets/qnet.gif" width="560" alt="qnet: live download and upload graph, Wi-Fi signal and link, ping to router, internet and DNS, per-process bandwidth, then a speed test (fast-forwarded) with download, upload and latency under load">
+
+<sub>Speed test fast-forwarded. X11 (XFCE, KDE, GNOME, i3…) · Wayland via XWayland (Hyprland/Omarchy) · Debian/Ubuntu, Arch, Fedora</sub>
+
+</div>
 
 - **Throughput** down and up, with a graph of the last minute.
 - **The link**: Wi-Fi network, band, signal strength (dBm), bitrate and how many packets get resent, or the wired link speed; the interface, local IPv4/IPv6 address and gateway.
@@ -10,6 +20,10 @@ A tiny popup network monitor for Linux (X11). Press a hotkey and one window answ
 - **A speed test** on demand: download and upload speed, and how much latency grows while the link is full (bufferbloat). Click Start (or Ctrl+T); Stop and Reset are next to it.
 
 Esc hides it. While hidden it does nothing at all: no sampling, no timers, no open sockets.
+
+```sh
+cd qnet && ./install.sh --hotkey '<Super>i'   # --hotkey: XFCE, GNOME (others: step 3)
+```
 
 ## Build and install
 
